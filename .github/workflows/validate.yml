@@ -1,0 +1,82 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Python logic, syntax and JSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Run isolated accounting and configuration tests
+        # These tests intentionally use no Home Assistant runtime.
+        run: python -m unittest discover -s tests -v
+      - name: Check Python syntax
+        run: python -m compileall -q custom_components tests
+      - name: Check JSON and release-version consistency
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+
+          root = Path("custom_components/bsc_teleinfo_cost")
+          paths = [Path("hacs.json"), *sorted(root.rglob("*.json"))]
+          for path in paths:
+              json.loads(path.read_text(encoding="utf-8"))
+
+          manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          constants = runpy.run_path(str(root / "const.py"))
+          assert manifest["domain"] == root.name
+          assert manifest["version"] == constants["VERSION"]
+          tag = os.environ.get("RELEASE_TAG", "")
+          if tag:
+              assert manifest["version"] == tag.removeprefix("v"), "Release tag and manifest version differ"
+          print(f"Validated {len(paths)} JSON files and version {manifest['version']}.")
+          PY
+
+  hacs:
+    name: Marketplace and HACS validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate the integration repository
+        uses: hacs/action@main
+        with:
+          category: integration
+          comment: "false"
+
+  hassfest:
+    name: Home Assistant manifest and translations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run hassfest
+        uses: home-assistant/actions/hassfest@master

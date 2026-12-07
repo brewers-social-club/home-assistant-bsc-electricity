@@ -1,0 +1,148 @@
+{
+  "title": "BSC Seasonal Electricity",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Your premises' meters",
+        "description": "Choose the four distributor energy registers for HPH, HCH, HPB and HCB. They must be exposed through Linky teleinformation in standard mode. Verify the association: do not assume an automatic EASD01–EASD04 mapping. This integration does not read a serial port directly and starts tracking from the current readings. Active power is optional; VA readings are not treated as watts.",
+        "data": {
+          "name": "Premises name",
+          "index_hph": "High-season peak energy register",
+          "index_hch": "High-season off-peak energy register",
+          "index_hpb": "Low-season peak energy register",
+          "index_hcb": "Low-season off-peak energy register",
+          "power_entity": "Active power in W or kW (optional)"
+        }
+      },
+      "period": {
+        "title": "Current distribution tariff period",
+        "description": "The current period is used to display the current unit price. Accumulated costs always use the four energy registers. With no period sensor, accumulated costs remain available but the current price does not. Select distributor-calendar information only: PTEC, LTARF and NTARF usually refer to the supplier calendar and are not interchangeable. A label must be exactly HPH, HCH, HPB or HCB. For STGE, select the representation actually exposed by your device.",
+        "data": {
+          "period_format": "Information type",
+          "period_entity": "Distributor period or STGE register sensor"
+        }
+      },
+      "mapping": {
+        "title": "Verify the four-register mapping",
+        "description": "Associate each distributor register number with its period using the meter configuration and the registers that actually increase. STGE reports a register number, not the name HPH, HCH, HPB or HCB. Select each period exactly once. New installations deliberately have no preselected mapping.",
+        "data": {
+          "index1_period": "Distributor register 1 — EASD01",
+          "index2_period": "Distributor register 2 — EASD02",
+          "index3_period": "Distributor register 3 — EASD03",
+          "index4_period": "Distributor register 4 — EASD04"
+        }
+      },
+      "rates": {
+        "title": "Contract prices and estimated taxes",
+        "description": "Energy prices are in euros per kWh, not cents. Pre-tax prices are filled from the supplied document; standing charges are monthly. Excise, VAT and CTA are editable and produce an estimated tax-inclusive cost: verify them against your bill. CTA is estimated on the configured distribution standing charge. Changing prices does not retrospectively reprice costs already recorded.",
+        "data": {
+          "supply": "Supply excluding taxes",
+          "guarantees": "Guarantees of origin excluding taxes",
+          "obligations": "Obligations excluding taxes",
+          "distribution_hph": "HPH distribution excluding taxes",
+          "distribution_hch": "HCH distribution excluding taxes",
+          "distribution_hpb": "HPB distribution excluding taxes",
+          "distribution_hcb": "HCB distribution excluding taxes",
+          "subscription_supply": "Monthly supply standing charge excluding taxes",
+          "subscription_distribution": "Monthly distribution standing charge excluding taxes",
+          "excise": "Excise per kWh",
+          "vat": "VAT",
+          "cta": "CTA on the fixed distribution charge"
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Select an existing Home Assistant sensor.",
+      "name_required": "Enter a name for the premises.",
+      "invalid_energy_unit": "The energy register must expose a Wh, kWh or MWh unit.",
+      "invalid_power_unit": "Use active power in W or kW. Apparent power in VA or kVA is not supported.",
+      "invalid_numeric_state": "The current value must be a finite nonnegative number. An unavailable entity with a valid unit can still be selected.",
+      "duplicate_index": "Select four different energy-register sensors.",
+      "period_entity_required": "Select the sensor matching the chosen information type.",
+      "invalid_period_format": "Select one of the available information types.",
+      "invalid_period_label": "The sensor must report HPH, HCH, HPB or HCB. HP/HC or BASE alone is insufficient.",
+      "invalid_period_value": "The state does not match the chosen format: a 32-bit STGE register or a distributor register number from 1 to 4.",
+      "invalid_mapping": "Select HPH, HCH, HPB or HCB for each register.",
+      "duplicate_mapping": "Each period must map to exactly one register.",
+      "invalid_rate": "Enter a finite nonnegative number; percentages must be between 0 and 100."
+    }
+  },
+  "selector": {
+    "period_format": {
+      "options": {
+        "none": "No current-period sensor",
+        "label": "Distributor label HPH / HCH / HPB / HCB",
+        "stge_hex": "STGE register in hexadecimal",
+        "stge_decimal": "STGE register in decimal",
+        "distributor_index": "Distributor register number from 1 to 4"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "title": "Edit the premises' meters",
+        "description": "Choose the four distributor energy registers for HPH, HCH, HPB and HCB. They must be exposed through Linky teleinformation in standard mode. Verify the association: do not assume an automatic EASD01–EASD04 mapping. This integration does not read a serial port directly and starts tracking from the current readings. Active power is optional; VA readings are not treated as watts. To remove optional power, clear its field. Previously accumulated totals are retained.",
+        "data": {
+          "name": "Premises name",
+          "index_hph": "High-season peak energy register",
+          "index_hch": "High-season off-peak energy register",
+          "index_hpb": "Low-season peak energy register",
+          "index_hcb": "Low-season off-peak energy register",
+          "power_entity": "Active power in W or kW (optional)"
+        }
+      },
+      "period": {
+        "title": "Current distribution tariff period",
+        "description": "The current period is used to display the current unit price. Accumulated costs always use the four energy registers. With no period sensor, accumulated costs remain available but the current price does not. Select distributor-calendar information only: PTEC, LTARF and NTARF usually refer to the supplier calendar and are not interchangeable. A label must be exactly HPH, HCH, HPB or HCB. For STGE, select the representation actually exposed by your device.",
+        "data": {
+          "period_format": "Information type",
+          "period_entity": "Distributor period or STGE register sensor"
+        }
+      },
+      "mapping": {
+        "title": "Verify the four-register mapping",
+        "description": "Associate each distributor register number with its period using the meter configuration and the registers that actually increase. STGE reports a register number, not the name HPH, HCH, HPB or HCB. Select each period exactly once. New installations deliberately have no preselected mapping.",
+        "data": {
+          "index1_period": "Distributor register 1 — EASD01",
+          "index2_period": "Distributor register 2 — EASD02",
+          "index3_period": "Distributor register 3 — EASD03",
+          "index4_period": "Distributor register 4 — EASD04"
+        }
+      },
+      "rates": {
+        "title": "Contract prices and estimated taxes",
+        "description": "Energy prices are in euros per kWh, not cents. Pre-tax prices are filled from the supplied document; standing charges are monthly. Excise, VAT and CTA are editable and produce an estimated tax-inclusive cost: verify them against your bill. CTA is estimated on the configured distribution standing charge. Changing prices does not retrospectively reprice costs already recorded.",
+        "data": {
+          "supply": "Supply excluding taxes",
+          "guarantees": "Guarantees of origin excluding taxes",
+          "obligations": "Obligations excluding taxes",
+          "distribution_hph": "HPH distribution excluding taxes",
+          "distribution_hch": "HCH distribution excluding taxes",
+          "distribution_hpb": "HPB distribution excluding taxes",
+          "distribution_hcb": "HCB distribution excluding taxes",
+          "subscription_supply": "Monthly supply standing charge excluding taxes",
+          "subscription_distribution": "Monthly distribution standing charge excluding taxes",
+          "excise": "Excise per kWh",
+          "vat": "VAT",
+          "cta": "CTA on the fixed distribution charge"
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Select an existing Home Assistant sensor.",
+      "name_required": "Enter a name for the premises.",
+      "invalid_energy_unit": "The energy register must expose a Wh, kWh or MWh unit.",
+      "invalid_power_unit": "Use active power in W or kW. Apparent power in VA or kVA is not supported.",
+      "invalid_numeric_state": "The current value must be a finite nonnegative number. An unavailable entity with a valid unit can still be selected.",
+      "duplicate_index": "Select four different energy-register sensors.",
+      "period_entity_required": "Select the sensor matching the chosen information type.",
+      "invalid_period_format": "Select one of the available information types.",
+      "invalid_period_label": "The sensor must report HPH, HCH, HPB or HCB. HP/HC or BASE alone is insufficient.",
+      "invalid_period_value": "The state does not match the chosen format: a 32-bit STGE register or a distributor register number from 1 to 4.",
+      "invalid_mapping": "Select HPH, HCH, HPB or HCB for each register.",
+      "duplicate_mapping": "Each period must map to exactly one register.",
+      "invalid_rate": "Enter a finite nonnegative number; percentages must be between 0 and 100."
+    }
+  }
+}

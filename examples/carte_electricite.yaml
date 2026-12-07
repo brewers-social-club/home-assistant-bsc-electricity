@@ -1,0 +1,76 @@
+# Carte native : coller dans « Ajouter une carte → Manuel ».
+# Adapter les identifiants si Home Assistant a ajouté un suffixe.
+type: vertical-stack
+cards:
+  - type: markdown
+    content: |
+      ## Électricité du local
+      Prix du contrat et dépenses suivies depuis l'installation.
+      Les montants TTC sont estimés avec les taxes configurées.
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: sensor.bsc_electricite_periode
+        name: Période en cours
+      - entity: sensor.bsc_electricite_prix_actuel_ttc
+        name: Prix actuel TTC estimé
+      - entity: sensor.bsc_electricite_cout_horaire_moyen_ttc
+        name: Coût par heure — moyenne récente
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: statistic
+        entity: sensor.bsc_electricite_cout_consommation_ttc
+        name: Consommation aujourd'hui
+        stat_type: change
+        period:
+          calendar:
+            period: day
+      - type: statistic
+        entity: sensor.bsc_electricite_cout_consommation_ttc
+        name: Consommation ce mois
+        stat_type: change
+        period:
+          calendar:
+            period: month
+      - type: statistic
+        entity: sensor.bsc_electricite_cout_total_ttc
+        name: Ce mois avec abonnement
+        stat_type: change
+        period:
+          calendar:
+            period: month
+      - type: statistic
+        entity: sensor.bsc_electricite_energie_suivie
+        name: Énergie aujourd'hui
+        stat_type: change
+        period:
+          calendar:
+            period: day
+  - type: entities
+    title: Les quatre tarifs TTC estimés
+    show_header_toggle: false
+    entities:
+      - entity: sensor.bsc_electricite_prix_hph_ttc
+        name: Saison haute — heures pleines
+      - entity: sensor.bsc_electricite_prix_hch_ttc
+        name: Saison haute — heures creuses
+      - entity: sensor.bsc_electricite_prix_hpb_ttc
+        name: Saison basse — heures pleines
+      - entity: sensor.bsc_electricite_prix_hcb_ttc
+        name: Saison basse — heures creuses
+      - entity: sensor.bsc_electricite_abonnement_mensuel_ttc
+        name: Abonnement mensuel estimé
+  - type: entities
+    title: Suivi depuis l'installation
+    show_header_toggle: false
+    entities:
+      - entity: sensor.bsc_electricite_cout_consommation_ttc
+        name: Consommation cumulée TTC estimée
+      - entity: sensor.bsc_electricite_cout_abonnement_ttc
+        name: Abonnement cumulé TTC estimé
+      - entity: sensor.bsc_electricite_cout_total_ttc
+        name: Total cumulé TTC estimé
+      - entity: sensor.bsc_electricite_diagnostic
+        name: État des données

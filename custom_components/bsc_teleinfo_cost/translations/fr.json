@@ -1,0 +1,148 @@
+{
+  "title": "BSC Électricité 4 saisons",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Les compteurs du local",
+        "description": "Sélectionnez les quatre index d’énergie du distributeur correspondant à HPH, HCH, HPB et HCB. Ils doivent être disponibles via la téléinformation Linky en mode standard. Vérifiez leur correspondance : l’ordre EASD01 à EASD04 ne doit pas être déduit automatiquement. L’intégration ne lit pas directement le port série et commence le suivi à partir des index présents. La puissance active est facultative ; les valeurs en VA ne sont pas acceptées comme des watts.",
+        "data": {
+          "name": "Nom du local",
+          "index_hph": "Index heures pleines — saison haute",
+          "index_hch": "Index heures creuses — saison haute",
+          "index_hpb": "Index heures pleines — saison basse",
+          "index_hcb": "Index heures creuses — saison basse",
+          "power_entity": "Puissance active en W ou kW (facultatif)"
+        }
+      },
+      "period": {
+        "title": "La période d’acheminement en cours",
+        "description": "La période courante sert à afficher le prix actuel. Le calcul cumulé utilise toujours les quatre index. « Sans capteur » conserve ce calcul sans afficher de prix courant. Sélectionnez uniquement une information du calendrier distributeur : PTEC, LTARF et NTARF décrivent généralement le calendrier fournisseur et ne sont pas équivalents. Un libellé doit être exactement HPH, HCH, HPB ou HCB. Pour STGE, choisissez le format réellement fourni par votre module.",
+        "data": {
+          "period_format": "Type d’information",
+          "period_entity": "Capteur de période distributeur ou de registre STGE"
+        }
+      },
+      "mapping": {
+        "title": "Vérifier la correspondance des quatre index",
+        "description": "Associez chaque numéro d’index distributeur à sa période, d’après la configuration du compteur et les index qui évoluent réellement. Le registre STGE indique un numéro d’index ; il n’indique pas directement HPH, HCH, HPB ou HCB. Chaque période doit être sélectionnée une seule fois. Aucune correspondance n’est présélectionnée pour une nouvelle installation.",
+        "data": {
+          "index1_period": "Index distributeur 1 — EASD01",
+          "index2_period": "Index distributeur 2 — EASD02",
+          "index3_period": "Index distributeur 3 — EASD03",
+          "index4_period": "Index distributeur 4 — EASD04"
+        }
+      },
+      "rates": {
+        "title": "Prix du contrat et estimation des taxes",
+        "description": "Tous les prix d’énergie sont en euros par kWh, pas en centimes. Les composantes hors taxes sont préremplies d’après le document fourni ; les abonnements sont mensuels. L’accise, la TVA et la CTA sont ajustables et servent à une estimation TTC : vérifiez-les sur votre facture. La CTA est estimée sur l’abonnement d’acheminement renseigné. Modifier un tarif ne recalcule pas rétroactivement les coûts déjà enregistrés.",
+        "data": {
+          "supply": "Fourniture HTT",
+          "guarantees": "Garanties d’origine HTT",
+          "obligations": "Obligations HTT",
+          "distribution_hph": "Acheminement HPH HTT",
+          "distribution_hch": "Acheminement HCH HTT",
+          "distribution_hpb": "Acheminement HPB HTT",
+          "distribution_hcb": "Acheminement HCB HTT",
+          "subscription_supply": "Abonnement fourniture HTT par mois",
+          "subscription_distribution": "Abonnement acheminement HTT par mois",
+          "excise": "Accise par kWh",
+          "vat": "TVA",
+          "cta": "CTA sur la part fixe d’acheminement"
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Sélectionnez un capteur existant dans Home Assistant.",
+      "name_required": "Indiquez un nom pour le local.",
+      "invalid_energy_unit": "L’index doit préciser une unité Wh, kWh ou MWh.",
+      "invalid_power_unit": "Utilisez une puissance active en W ou kW. Une puissance apparente en VA ou kVA ne convient pas.",
+      "invalid_numeric_state": "La valeur actuelle doit être un nombre fini positif ou nul. Une entité indisponible avec une unité valide reste sélectionnable.",
+      "duplicate_index": "Sélectionnez quatre capteurs d’index différents.",
+      "period_entity_required": "Sélectionnez le capteur correspondant au type choisi.",
+      "invalid_period_format": "Sélectionnez un type d’information proposé.",
+      "invalid_period_label": "Le capteur doit afficher HPH, HCH, HPB ou HCB. Un simple libellé HP/HC ou BASE ne suffit pas.",
+      "invalid_period_value": "La valeur ne correspond pas au format choisi : registre STGE 32 bits, ou numéro d’index distributeur de 1 à 4.",
+      "invalid_mapping": "Choisissez HPH, HCH, HPB ou HCB pour chaque index.",
+      "duplicate_mapping": "Chaque période doit être associée à un seul index.",
+      "invalid_rate": "Saisissez un nombre fini positif ou nul ; les pourcentages doivent être compris entre 0 et 100."
+    }
+  },
+  "selector": {
+    "period_format": {
+      "options": {
+        "none": "Sans capteur de période courante",
+        "label": "Libellé distributeur HPH / HCH / HPB / HCB",
+        "stge_hex": "Registre STGE en hexadécimal",
+        "stge_decimal": "Registre STGE en décimal",
+        "distributor_index": "Numéro d’index distributeur de 1 à 4"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "user": {
+        "title": "Modifier les compteurs du local",
+        "description": "Sélectionnez les quatre index d’énergie du distributeur correspondant à HPH, HCH, HPB et HCB. Ils doivent être disponibles via la téléinformation Linky en mode standard. Vérifiez leur correspondance : l’ordre EASD01 à EASD04 ne doit pas être déduit automatiquement. L’intégration ne lit pas directement le port série et commence le suivi à partir des index présents. La puissance active est facultative ; les valeurs en VA ne sont pas acceptées comme des watts. Pour retirer la puissance facultative, videz son champ. Les compteurs déjà enregistrés sont conservés.",
+        "data": {
+          "name": "Nom du local",
+          "index_hph": "Index heures pleines — saison haute",
+          "index_hch": "Index heures creuses — saison haute",
+          "index_hpb": "Index heures pleines — saison basse",
+          "index_hcb": "Index heures creuses — saison basse",
+          "power_entity": "Puissance active en W ou kW (facultatif)"
+        }
+      },
+      "period": {
+        "title": "La période d’acheminement en cours",
+        "description": "La période courante sert à afficher le prix actuel. Le calcul cumulé utilise toujours les quatre index. « Sans capteur » conserve ce calcul sans afficher de prix courant. Sélectionnez uniquement une information du calendrier distributeur : PTEC, LTARF et NTARF décrivent généralement le calendrier fournisseur et ne sont pas équivalents. Un libellé doit être exactement HPH, HCH, HPB ou HCB. Pour STGE, choisissez le format réellement fourni par votre module.",
+        "data": {
+          "period_format": "Type d’information",
+          "period_entity": "Capteur de période distributeur ou de registre STGE"
+        }
+      },
+      "mapping": {
+        "title": "Vérifier la correspondance des quatre index",
+        "description": "Associez chaque numéro d’index distributeur à sa période, d’après la configuration du compteur et les index qui évoluent réellement. Le registre STGE indique un numéro d’index ; il n’indique pas directement HPH, HCH, HPB ou HCB. Chaque période doit être sélectionnée une seule fois. Aucune correspondance n’est présélectionnée pour une nouvelle installation.",
+        "data": {
+          "index1_period": "Index distributeur 1 — EASD01",
+          "index2_period": "Index distributeur 2 — EASD02",
+          "index3_period": "Index distributeur 3 — EASD03",
+          "index4_period": "Index distributeur 4 — EASD04"
+        }
+      },
+      "rates": {
+        "title": "Prix du contrat et estimation des taxes",
+        "description": "Tous les prix d’énergie sont en euros par kWh, pas en centimes. Les composantes hors taxes sont préremplies d’après le document fourni ; les abonnements sont mensuels. L’accise, la TVA et la CTA sont ajustables et servent à une estimation TTC : vérifiez-les sur votre facture. La CTA est estimée sur l’abonnement d’acheminement renseigné. Modifier un tarif ne recalcule pas rétroactivement les coûts déjà enregistrés.",
+        "data": {
+          "supply": "Fourniture HTT",
+          "guarantees": "Garanties d’origine HTT",
+          "obligations": "Obligations HTT",
+          "distribution_hph": "Acheminement HPH HTT",
+          "distribution_hch": "Acheminement HCH HTT",
+          "distribution_hpb": "Acheminement HPB HTT",
+          "distribution_hcb": "Acheminement HCB HTT",
+          "subscription_supply": "Abonnement fourniture HTT par mois",
+          "subscription_distribution": "Abonnement acheminement HTT par mois",
+          "excise": "Accise par kWh",
+          "vat": "TVA",
+          "cta": "CTA sur la part fixe d’acheminement"
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Sélectionnez un capteur existant dans Home Assistant.",
+      "name_required": "Indiquez un nom pour le local.",
+      "invalid_energy_unit": "L’index doit préciser une unité Wh, kWh ou MWh.",
+      "invalid_power_unit": "Utilisez une puissance active en W ou kW. Une puissance apparente en VA ou kVA ne convient pas.",
+      "invalid_numeric_state": "La valeur actuelle doit être un nombre fini positif ou nul. Une entité indisponible avec une unité valide reste sélectionnable.",
+      "duplicate_index": "Sélectionnez quatre capteurs d’index différents.",
+      "period_entity_required": "Sélectionnez le capteur correspondant au type choisi.",
+      "invalid_period_format": "Sélectionnez un type d’information proposé.",
+      "invalid_period_label": "Le capteur doit afficher HPH, HCH, HPB ou HCB. Un simple libellé HP/HC ou BASE ne suffit pas.",
+      "invalid_period_value": "La valeur ne correspond pas au format choisi : registre STGE 32 bits, ou numéro d’index distributeur de 1 à 4.",
+      "invalid_mapping": "Choisissez HPH, HCH, HPB ou HCB pour chaque index.",
+      "duplicate_mapping": "Chaque période doit être associée à un seul index.",
+      "invalid_rate": "Saisissez un nombre fini positif ou nul ; les pourcentages doivent être compris entre 0 et 100."
+    }
+  }
+}
