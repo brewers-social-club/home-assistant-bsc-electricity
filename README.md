@@ -9,7 +9,7 @@ Local electricity cost tracking for French four-period distributor tariffs. Conf
 [![Ouvrir dans le Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=brewers-social-club&repository=home-assistant-bsc-electricity&category=integration)
 [![Configurer dans Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bsc_teleinfo_cost)
 
-**Version initiale : 0.1.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
+**Version : 0.2.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
 
 Le module calcule les dépenses à partir des différences entre index, conserve les montants acquis lors d'un changement de prix et suit les frais fixes séparément. Les tarifs préremplis sont **un exemple de contrat**, pas un tarif universel : adaptez toutes les composantes à votre propre facture. Le module utilise les capteurs déjà présents dans Home Assistant ; il n'accède pas au port série et ne demande aucune clé API.
 
@@ -18,7 +18,7 @@ Le module calcule les dépenses à partir des différences entre index, conserve
 1. Cliquer sur **Ouvrir dans le Marketplace** ci-dessus, puis choisir votre instance Home Assistant.
 2. Confirmer l'ajout du dépôt personnalisé si demandé. Une connexion GitHub peut être demandée par Marketplace pour ajouter un dépôt hors catalogue.
 3. Installer l'intégration. Sur Home Assistant 2026.11+, la première installation peut ouvrir directement son formulaire de configuration.
-4. Sélectionner les **quatre index distributeur** après activation du mode TIC standard, puis vérifier les tarifs. Il est possible de télécharger le module avant de disposer de ces index, mais leur présence est nécessaire pour terminer sa configuration.
+4. Sélectionner les **quatre index distributeur** après activation du mode TIC standard, choisir la source de période (capteur du compteur ou calendrier horaire), puis vérifier les tarifs. Il est possible de télécharger le module avant de disposer de ces index, mais leur présence est nécessaire pour terminer sa configuration, y compris en mode calendrier.
 
 Si le bouton ne s'ouvre pas : **Paramètres → Marketplace → Ajouter depuis un lien**, puis coller :
 
@@ -76,7 +76,7 @@ prix HTT = fourniture + garanties d'origine + obligations + acheminement de la p
 prix TTC estimé = (prix HTT + accise) × (1 + TVA / 100)
 ```
 
-Les taxes initiales sont une **hypothèse de régime normal à vérifier sur la facture**, et restent modifiables : accise de **0,03062 €/kWh**, TVA de **20 %**, CTA de **15 %** sur la part fixe d'acheminement renseignée. La capture seule ne confirme ni les taxes réellement appliquées ni une éventuelle exonération. Ces valeurs ne se mettent pas à jour automatiquement.
+Les taxes initiales sont une **hypothèse de régime normal à vérifier sur la facture**, et restent modifiables : accise de **0,03062 €/kWh**, TVA de **20 %**, CTA de **15 %** sur la part fixe d'acheminement renseignée. Le contrat d'exemple donne des prix hors toutes taxes, sans préciser les taux appliqués ni une éventuelle exonération. Ces valeurs ne se mettent pas à jour automatiquement.
 
 Références : [impots.gouv.fr, notice 2040-TIC, période du 1er août 2026 au 31 janvier 2027](https://www.impots.gouv.fr/sites/default/files/formulaires/2040-tic-sd/2026/2040-tic-sd_5322.pdf) et [Médiateur national de l'énergie, accise/CTA/TVA](https://www.energie-info.fr/fiche_pratique/cspe-ticgn-cta-tva-toutes-les-taxes-sur-ma-facture/).
 
@@ -96,7 +96,7 @@ Le Linky possède un calendrier **fournisseur** et un calendrier **distributeur/
 
 Les consommations facturées par ce module proviennent des **quatre index distributeur**, pas d'un calendrier horaire reconstruit. Ils continuent de compter lorsque Home Assistant est arrêté. La saison et les heures creuses suivent ainsi la répartition effectuée par le compteur.
 
-Pour le **prix du kWh en cours**, quatre formats facultatifs sont acceptés :
+Pour le **prix du kWh en cours**, choisir un capteur de période ou le mode calendrier :
 
 | Format dans la configuration | Entité à sélectionner |
 |---|---|
@@ -104,14 +104,33 @@ Pour le **prix du kWh en cours**, quatre formats facultatifs sont acceptés :
 | STGE hexadécimal | Le registre STGE brut, par exemple une chaîne de huit caractères. Les chaînes composées uniquement de chiffres restent interprétées en hexadécimal. |
 | STGE décimal | Une intégration qui expose explicitement le registre complet comme entier décimal. |
 | Index distributeur 1 à 4 | Une entité qui décode déjà le numéro d'index distributeur actif. |
+| Calendrier distributeur configurable | Aucun capteur de période : renseigner les dates de saison et les horaires locaux d'heures creuses. |
 
 STGE utilise les bits **14 et 15** pour l'index distributeur. Les bits 10 à 13 et NTARF concernent le fournisseur. Si le bit d'horloge dégradée est actif, le prix courant est indisponible. Source : [spécification TIC Enedis](https://www.enedis.fr/media/2035/download), sections relatives aux index et au registre STGE.
 
 **La correspondance EASD01 → HPH, etc. n'est pas imposée par ce module.** L'ordre du tableau des prix ne prouve pas l'ordre des registres. Il faut la vérifier dans les données contractuelles/de comptage ou à partir des libellés et des index effectivement exposés. Les quatre affectations sont saisies explicitement.
 
-Sans capteur de période, les dépenses cumulées fonctionnent ; le prix courant reste indisponible. Les quatre prix unitaires restent consultables.
+Avec le choix « Aucun capteur de période », les dépenses cumulées fonctionnent et les quatre prix unitaires restent consultables ; le prix courant est indisponible. Choisir le mode calendrier permet de calculer ce prix sans capteur de période.
 
-Les saisons actuelles sont généralement novembre–mars et avril–octobre, mais le module suit les registres du compteur et ne code aucune plage horaire en dur. Les horaires peuvent changer et devenir saisonniers : [Enedis, réforme des heures creuses à compter du 1er décembre 2026](https://www.enedis.fr/magazine/heures-creuses-ce-qui-change-partir-du-1er-decembre-2026). Voir aussi [l'indépendance des calendriers Enedis](https://www.enedis.fr/media/3703/download).
+### Mode calendrier distributeur — depuis la version 0.2.0
+
+Dans l'étape **Période distributeur**, sélectionner **Calendrier distributeur configurable** et laisser le capteur de période vide. L'étape suivante permet de vérifier les débuts de saison et les deux créneaux d'heures creuses de chaque saison. Les valeurs préremplies viennent du calendrier Enedis du local BSC : **ce ne sont pas des horaires universels**.
+
+| Saison | Dates préremplies | Heures creuses préremplies | Périodes |
+|---|---|---|---|
+| Basse / été | 1er avril – 31 octobre | 00:06–05:06 et 15:06–18:06 | HCB dans les créneaux, HPB le reste du temps |
+| Haute / hiver | 1er novembre – 31 mars | 00:06–06:06 et 14:06–16:06 | HCH dans les créneaux, HPH le reste du temps |
+
+- Les dates de début se saisissent au format **MM-JJ** ; les horaires sont interprétés en **Europe/Paris**, quel que soit le fuseau du serveur ou de Home Assistant. Les changements d'heure légale sont gérés automatiquement et restent distincts des changements de saison tarifaire.
+- Un créneau inclut son heure de début et exclut son heure de fin. Par exemple, en hiver, 14:06 est en HCH et 16:06 en HPH. **00:00–00:06 reste en heures pleines.**
+- Les créneaux peuvent traverser minuit. Pour utiliser un seul créneau par saison, donner la même heure de début et de fin au second. Les chevauchements sont refusés.
+- Le prix courant est recalculé toutes les 10 secondes et lors des mises à jour des capteurs. Les attributs `period_source: calendar` et `calendar_estimate: true` rendent visible son origine ; `calendar_time_zone` indique le fuseau appliqué.
+- Ce mode est **un choix explicite**. Une mise à jour depuis la version 0.1.0 conserve le mode existant. Un capteur TIC sélectionné garde son rôle ; s'il devient indisponible, le module ne bascule pas silencieusement sur le calendrier.
+- Les dépenses cumulées continuent d'utiliser uniquement les différences des **quatre index**. Le calendrier ne répartit pas un index global entre heures pleines et heures creuses et ne révèle pas l'ordre EASD01–EASD04. Il ne permet donc pas de terminer la configuration avec seulement les données du mode historique.
+
+Vérifier que les horaires affichés par l'espace Enedis sont bien ceux en vigueur pour le compteur. Si Enedis les modifie, mettre les options du module à jour ; il ne consulte pas l'espace client automatiquement. Quand la période distributeur est disponible directement dans la TIC, cette source suit la programmation réelle du compteur.
+
+Références : [Enedis, TURPE 7, saisons et quatre classes temporelles](https://www.enedis.fr/media/4717/download), [indépendance des calendriers fournisseur et distributeur](https://www.enedis.fr/media/3703/download), [réforme des heures creuses à compter du 1er décembre 2026](https://www.enedis.fr/magazine/heures-creuses-ce-qui-change-partir-du-1er-decembre-2026).
 
 ## 3. Installation manuelle
 
@@ -121,7 +140,7 @@ Les saisons actuelles sont généralement novembre–mars et avril–octobre, ma
 4. Ouvrir **Paramètres → Appareils et services → Ajouter une intégration** et rechercher **BSC Électricité 4 saisons**.
 5. Sélectionner les quatre entités d'index : HPH, HCH, HPB, HCB. Les unités Wh, kWh et MWh sont prises en charge. Chaque index doit être sélectionné une seule fois.
 6. Facultativement, sélectionner une puissance **active** en W ou kW. Ne pas sélectionner PAPP/SINSTS en VA. Laisser vide si vous ne disposez que de puissance apparente.
-7. Facultativement, choisir le capteur de période distributeur/STGE et renseigner sa correspondance entre index et périodes.
+7. Facultativement, choisir le capteur de période distributeur/STGE et renseigner sa correspondance entre index et périodes, ou choisir le calendrier distributeur et vérifier ses dates et horaires.
 8. Vérifier et valider les composantes du contrat et les taxes.
 
 Les réglages sont modifiables depuis l'entrée de cette intégration, via **Configurer/Options**. Le calcul commence aux index présents lors de la mise en service du module : l'historique complet du compteur n'est pas ajouté à la dépense.

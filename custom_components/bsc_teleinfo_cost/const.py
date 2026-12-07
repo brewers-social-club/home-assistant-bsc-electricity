@@ -2,7 +2,7 @@
 
 DOMAIN = "bsc_teleinfo_cost"
 NAME = "BSC Électricité 4 saisons"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 PERIODS = ("HPH", "HCH", "HPB", "HCB")
 DEFAULTS = {
     "name": "Local BSC",

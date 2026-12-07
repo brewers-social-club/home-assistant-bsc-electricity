@@ -13,6 +13,7 @@ import ast
 import math
 from pathlib import Path
 import re
+import runpy
 from types import SimpleNamespace
 import unittest
 
@@ -60,6 +61,7 @@ def load_flow_logic():
     constants = {}
     const_path = PACKAGE_PATH / "const.py"
     exec(compile(const_path.read_text(), str(const_path), "exec"), constants)
+    calendar = runpy.run_path(str(PACKAGE_PATH / "tariff_calendar.py"))
     path = PACKAGE_PATH / "config_flow.py"
     tree = ast.parse(path.read_text())
     tree.body = [
@@ -79,6 +81,7 @@ def load_flow_logic():
             EntitySelector=Selector,
             EntitySelectorConfig=lambda **kwargs: kwargs,
             TextSelector=Selector,
+            TimeSelector=Selector,
             SelectSelector=Selector,
             SelectSelectorConfig=lambda **kwargs: kwargs,
             SelectSelectorMode=SimpleNamespace(DROPDOWN="dropdown"),
@@ -88,6 +91,8 @@ def load_flow_logic():
         "DOMAIN": constants["DOMAIN"],
         "DEFAULTS": constants["DEFAULTS"],
         "PERIODS": constants["PERIODS"],
+        "CALENDAR_DEFAULTS": calendar["CALENDAR_DEFAULTS"],
+        "validate_calendar_config": calendar["validate_calendar_config"],
         "STATE_UNKNOWN": "unknown",
         "STATE_UNAVAILABLE": "unavailable",
         "callback": lambda function: function,
@@ -137,6 +142,7 @@ class ConfigFlowLogicTests(unittest.IsolatedAsyncioTestCase):
                 strict=True,
             )
         )
+        self.calendar = dict(self.namespace["CALENDAR_DEFAULTS"])
 
     def make_flow(self, options=False):
         class_name = (
@@ -289,6 +295,144 @@ class ConfigFlowLogicTests(unittest.IsolatedAsyncioTestCase):
         }
         result = await flow.async_step_user({**self.inputs, "name": " "})
         self.assertNotIn("power_entity", result["data_schema"].suggestions)
+
+    async def test_explicit_calendar_needs_no_period_sensor_or_mapping(self):
+        flow = self.make_flow()
+        result = await flow.async_step_period({"period_format": "calendar"})
+        self.assertEqual(result["step_id"], "calendar")
+        self.assertFalse(result["errors"])
+        self.assertEqual(flow._values["period_entity"], "")
+        self.assertFalse(any(key in flow._values for key in self.mapping))
+
+    async def test_explicit_calendar_clears_previously_selected_tic_source(self):
+        flow = self.make_flow()
+        flow._values = {
+            **self.namespace["DEFAULTS"],
+            **self.calendar,
+            "period_format": "label",
+            "period_entity": "sensor.label",
+        }
+        result = await flow.async_step_period(
+            {
+                "period_format": "calendar",
+                "period_entity": "sensor.no_longer_present",
+            }
+        )
+        self.assertEqual(result["step_id"], "calendar")
+        self.assertEqual(flow._values["period_entity"], "")
+
+    async def test_calendar_defaults_match_the_supplied_local_schedule(self):
+        expected = {
+            "low_season_start": "04-01",
+            "high_season_start": "11-01",
+            "summer_offpeak_1_start": "00:06",
+            "summer_offpeak_1_end": "05:06",
+            "summer_offpeak_2_start": "15:06",
+            "summer_offpeak_2_end": "18:06",
+            "winter_offpeak_1_start": "00:06",
+            "winter_offpeak_1_end": "06:06",
+            "winter_offpeak_2_start": "14:06",
+            "winter_offpeak_2_end": "16:06",
+        }
+        self.assertEqual(self.calendar, expected)
+        result = await self.make_flow().async_step_calendar(self.calendar)
+        self.assertEqual(result["step_id"], "rates")
+
+    async def test_calendar_accepts_time_selector_zero_seconds(self):
+        values = {
+            key: value if key.endswith("season_start") else f"{value}:00"
+            for key, value in self.calendar.items()
+        }
+        flow = self.make_flow()
+        result = await flow.async_step_calendar(values)
+        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(flow._values["summer_offpeak_1_start"], "00:06:00")
+
+    async def test_calendar_validation_errors_remain_on_the_calendar_step(self):
+        cases = (
+            ({"low_season_start": "31-04"}, "low_season_start", "invalid_calendar_date"),
+            ({"high_season_start": "04-01"}, "high_season_start", "duplicate_season_start"),
+            ({"summer_offpeak_1_start": "00:06:01"}, "summer_offpeak_1_start", "invalid_calendar_time"),
+            ({"summer_offpeak_1_end": "00:06"}, "summer_offpeak_1_end", "empty_calendar_window"),
+            (
+                {"summer_offpeak_2_start": "04:00", "summer_offpeak_2_end": "06:00"},
+                "summer_offpeak_2_start",
+                "overlapping_calendar_windows",
+            ),
+        )
+        for overrides, field, error in cases:
+            with self.subTest(error=error):
+                result = await self.make_flow().async_step_calendar(
+                    {**self.calendar, **overrides}
+                )
+                self.assertEqual(result["step_id"], "calendar")
+                self.assertEqual(result["errors"][field], error)
+
+    async def test_options_preserve_custom_calendar_and_cleared_tic_source(self):
+        flow = self.make_flow(options=True)
+        flow.config_entry = SimpleNamespace(
+            data={
+                **self.inputs,
+                **self.calendar,
+                "period_format": "label",
+                "period_entity": "sensor.label",
+            },
+            options={
+                "period_format": "calendar",
+                "period_entity": "",
+                "summer_offpeak_1_end": "05:30",
+                "summer_offpeak_2_start": "14:00",
+                "summer_offpeak_2_end": "17:00",
+            },
+        )
+        await flow.async_step_init()
+        self.assertEqual(flow._values["summer_offpeak_1_end"], "05:30")
+        await flow.async_step_user(self.inputs)
+        form = await flow.async_step_period({"period_format": "calendar"})
+        self.assertEqual(
+            form["data_schema"].suggestions["summer_offpeak_2_start"], "14:00"
+        )
+        await flow.async_step_calendar({})
+        result = await flow.async_step_rates(self.namespace["RATE_DEFAULTS"])
+        self.assertEqual(result["data"]["period_format"], "calendar")
+        self.assertEqual(result["data"]["period_entity"], "")
+        self.assertEqual(result["data"]["summer_offpeak_1_end"], "05:30")
+        self.assertEqual(result["data"]["summer_offpeak_2_start"], "14:00")
+
+    async def test_tic_selection_preserves_calendar_without_enabling_it(self):
+        flow = self.make_flow()
+        flow._values = {
+            **self.namespace["DEFAULTS"],
+            **self.calendar,
+            "summer_offpeak_2_start": "14:00",
+        }
+        self.states["sensor.label"].state = "HPH"
+        result = await flow.async_step_period(
+            {"period_format": "label", "period_entity": "sensor.label"}
+        )
+        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(flow._values["period_format"], "label")
+        self.assertEqual(flow._values["period_entity"], "sensor.label")
+        self.assertEqual(flow._values["summer_offpeak_2_start"], "14:00")
+
+    async def test_existing_entry_does_not_automatically_enable_calendar(self):
+        flow = self.make_flow(options=True)
+        flow.config_entry = SimpleNamespace(data=dict(self.inputs), options={})
+        await flow.async_step_init()
+        self.assertEqual(flow._values["period_format"], "none")
+        self.assertEqual(flow._values["low_season_start"], "04-01")
+
+    async def test_calendar_mode_still_requires_four_energy_registers(self):
+        flow = self.make_flow()
+        flow._values = {
+            **self.namespace["DEFAULTS"],
+            **self.calendar,
+            "period_format": "calendar",
+        }
+        inputs = {key: value for key, value in self.inputs.items() if key != "index_hcb"}
+        result = await flow.async_step_user(inputs)
+        self.assertEqual(result["step_id"], "user")
+        self.assertEqual(result["errors"]["index_hcb"], "entity_not_found")
 
 
 if __name__ == "__main__":

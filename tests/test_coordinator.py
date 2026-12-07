@@ -32,6 +32,13 @@ assert spec is not None and spec.loader is not None
 core = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = core
 spec.loader.exec_module(core)
+calendar_spec = importlib.util.spec_from_file_location(
+    f"{PACKAGE}.tariff_calendar", COMPONENT / "tariff_calendar.py"
+)
+assert calendar_spec is not None and calendar_spec.loader is not None
+tariff_calendar = importlib.util.module_from_spec(calendar_spec)
+sys.modules[calendar_spec.name] = tariff_calendar
+calendar_spec.loader.exec_module(tariff_calendar)
 T0 = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
 
 
@@ -109,6 +116,8 @@ class Harness:
             "Ledger": core.Ledger,
             "decode_period": core.decode_period,
             "parse_power": core.parse_power,
+            "TariffCalendar": tariff_calendar.TariffCalendar,
+            "CALENDAR_DEFAULTS": tariff_calendar.CALENDAR_DEFAULTS,
             "_LOGGER": Mock(),
         }
         tree = ast.parse((COMPONENT / "coordinator.py").read_text(encoding="utf-8"))
@@ -119,6 +128,80 @@ class Harness:
 
 
 class CoordinatorRegressions(unittest.IsolatedAsyncioTestCase):
+    async def test_calendar_price_changes_without_meter_updates(self):
+        fixture = Harness()
+        fixture.entry.data["period_format"] = "calendar"
+        manager = fixture.make_manager()
+        await manager.async_start()
+        self.assertEqual(manager.period, "HPH")  # 13:00 in Paris
+        self.assertEqual(manager.period_source, "calendar")
+        fixture.now = datetime(2026, 12, 7, 13, 6, tzinfo=timezone.utc)
+        await manager._on_tick(fixture.now)
+        self.assertEqual(manager.period, "HCH")  # 14:06 in Paris
+        fixture.now = datetime(2026, 12, 7, 15, 6, tzinfo=timezone.utc)
+        await manager._on_tick(fixture.now)
+        self.assertEqual(manager.period, "HPH")  # 16:06 in Paris
+        await manager.async_stop()
+        self.assertEqual(fixture.registrations, [])
+
+    async def test_calendar_never_reallocates_register_consumption(self):
+        fixture = Harness()
+        fixture.entry.data["period_format"] = "calendar"
+        manager = fixture.make_manager()
+        await manager.async_start()
+        self.assertEqual(manager.period, "HPH")
+        fixture.now += timedelta(seconds=10)
+        # A newly reported HCH delta may cover a past off-peak interval.
+        fixture.set_index("HCH", 101)
+        manager._on_source(None)
+        self.assertEqual(manager.period, "HPH")
+        self.assertEqual(manager.ledger.total_energy, Decimal("1"))
+        self.assertEqual(manager.ledger.cost_ttc, Decimal("0.22914"))
+        await manager.async_stop()
+
+    async def test_calendar_uses_paris_even_if_home_assistant_uses_another_zone(self):
+        fixture = Harness()
+        fixture.entry.data["period_format"] = "calendar"
+        fixture.hass.config.time_zone = "America/New_York"
+        fixture.now = datetime(2026, 12, 7, 13, 6, tzinfo=timezone.utc)
+        manager = fixture.make_manager()
+        await manager.async_start()
+        self.assertEqual(manager.period, "HCH")
+        await manager.async_stop()
+
+    async def test_selected_meter_source_is_not_overridden_by_calendar_defaults(self):
+        fixture = Harness()
+        fixture.entry.data.update(period_format="label", period_entity="sensor.period")
+        fixture.states["sensor.period"] = SimpleNamespace(state="HCB")
+        manager = fixture.make_manager()
+        await manager.async_start()
+        self.assertIsNone(manager.calendar)
+        self.assertEqual(manager.period, "HCB")
+        self.assertEqual(manager.period_source, "meter")
+        await manager.async_stop()
+
+    async def test_missing_or_degraded_meter_does_not_silently_use_calendar(self):
+        for raw in ("unavailable", "00010000"):
+            with self.subTest(raw=raw):
+                fixture = Harness()
+                fixture.entry.data.update(period_format="stge_hex", period_entity="sensor.period")
+                fixture.entry.data.update({f"index{i}_period": p for i, p in enumerate(core.PERIODS, 1)})
+                fixture.states["sensor.period"] = SimpleNamespace(state=raw)
+                manager = fixture.make_manager()
+                await manager.async_start()
+                self.assertIsNone(manager.period)
+                self.assertEqual(manager.period_source, "unavailable")
+                await manager.async_stop()
+
+    async def test_invalid_calendar_does_not_start_or_overwrite_saved_state(self):
+        fixture = Harness()
+        fixture.entry.data.update(period_format="calendar", winter_offpeak_1_end="invalid")
+        manager = fixture.make_manager()
+        with self.assertRaisesRegex(RuntimeError, "calendrier distributeur est invalide"):
+            await manager.async_start()
+        self.assertEqual(fixture.registrations, [])
+        self.assertEqual(fixture.saved, [])
+
     async def test_continuous_quarter_second_updates_keep_average_anchor(self):
         fixture = Harness()
         manager = fixture.make_manager()

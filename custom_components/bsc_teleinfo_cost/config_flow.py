@@ -14,10 +14,13 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN, PERIODS
+from .tariff_calendar import CALENDAR_DEFAULTS, validate_calendar_config
 
 INDEX_KEYS = ("index_hph", "index_hch", "index_hpb", "index_hcb")
 MAPPING_KEYS = tuple(f"index{i}_period" for i in range(1, 5))
-PERIOD_FORMATS = ("none", "label", "stge_hex", "stge_decimal", "distributor_index")
+PERIOD_FORMATS = (
+    "none", "label", "stge_hex", "stge_decimal", "distributor_index", "calendar"
+)
 ENERGY_UNITS = {"Wh", "kWh", "MWh"}
 POWER_UNITS = {"W", "kW"}
 UNKNOWN_STATES = {STATE_UNAVAILABLE, STATE_UNKNOWN}
@@ -32,7 +35,7 @@ RATE_DEFAULTS: dict[str, float] = {key: DEFAULTS[key] for key in RATE_KEYS}
 
 def _initial_values(entry: config_entries.ConfigEntry | None = None) -> dict[str, Any]:
     """Return complete values; options always override original entry data."""
-    values: dict[str, Any] = dict(DEFAULTS)
+    values: dict[str, Any] = {**DEFAULTS, **CALENDAR_DEFAULTS}
     if entry is not None:
         values.update(entry.data)
         values.update(entry.options)
@@ -81,6 +84,19 @@ def _mapping_schema() -> vol.Schema:
                 )
             )
             for key in MAPPING_KEYS
+        }
+    )
+
+
+def _calendar_schema() -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(key, default=value): (
+                selector.TextSelector()
+                if key in {"low_season_start", "high_season_start"}
+                else selector.TimeSelector()
+            )
+            for key, value in CALENDAR_DEFAULTS.items()
         }
     )
 
@@ -199,7 +215,7 @@ class _FlowSteps:
             entity_id = user_input.get("period_entity") or ""
             if period_format not in PERIOD_FORMATS:
                 errors["period_format"] = "invalid_period_format"
-            elif period_format != "none":
+            elif period_format not in {"none", "calendar"}:
                 if not entity_id:
                     errors["period_entity"] = "period_entity_required"
                 elif not isinstance(entity_id, str) or not entity_id.startswith("sensor."):
@@ -230,7 +246,11 @@ class _FlowSteps:
                             errors["period_entity"] = "invalid_period_value"
             if not errors:
                 values["period_format"] = period_format
-                values["period_entity"] = entity_id if period_format != "none" else ""
+                values["period_entity"] = (
+                    entity_id if period_format not in {"none", "calendar"} else ""
+                )
+                if period_format == "calendar":
+                    return await self.async_step_calendar()
                 if period_format in {"stge_hex", "stge_decimal", "distributor_index"}:
                     return await self.async_step_mapping()
                 return await self.async_step_rates()
@@ -255,6 +275,22 @@ class _FlowSteps:
                 values.update({key: user_input[key] for key in MAPPING_KEYS})
                 return await self.async_step_rates()
         return self._show("mapping", _mapping_schema(), errors, user_input)
+
+    async def async_step_calendar(
+        self, user_input: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        errors: dict[str, str] = {}
+        values = self._ensure_values()
+        if user_input is not None:
+            calendar = {
+                key: user_input.get(key, values.get(key, default))
+                for key, default in CALENDAR_DEFAULTS.items()
+            }
+            errors = validate_calendar_config(calendar)
+            if not errors:
+                values.update(calendar)
+                return await self.async_step_rates()
+        return self._show("calendar", _calendar_schema(), errors, user_input)
 
     async def async_step_rates(
         self, user_input: dict[str, Any] | None = None

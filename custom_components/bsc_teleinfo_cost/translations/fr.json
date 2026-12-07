@@ -16,7 +16,7 @@
       },
       "period": {
         "title": "La période d’acheminement en cours",
-        "description": "La période courante sert à afficher le prix actuel. Le calcul cumulé utilise toujours les quatre index. « Sans capteur » conserve ce calcul sans afficher de prix courant. Sélectionnez uniquement une information du calendrier distributeur : PTEC, LTARF et NTARF décrivent généralement le calendrier fournisseur et ne sont pas équivalents. Un libellé doit être exactement HPH, HCH, HPB ou HCB. Pour STGE, choisissez le format réellement fourni par votre module.",
+        "description": "La période courante sert à afficher le prix actuel. Le calcul cumulé utilise toujours les quatre index. Choisissez un capteur du calendrier distributeur, ou le mode Calendrier configuré pour estimer la période depuis les horaires renseignés, sans capteur de période. Aucun basculement automatique entre les deux modes. « Sans calcul de période courante » ne calcule pas de prix courant. PTEC, LTARF et NTARF décrivent généralement le calendrier fournisseur et ne sont pas équivalents. Un libellé doit être exactement HPH, HCH, HPB ou HCB. Pour STGE, choisissez le format réellement fourni par votre module.",
         "data": {
           "period_format": "Type d’information",
           "period_entity": "Capteur de période distributeur ou de registre STGE"
@@ -49,6 +49,22 @@
           "vat": "TVA",
           "cta": "CTA sur la part fixe d’acheminement"
         }
+      },
+      "calendar": {
+        "title": "Calendrier distributeur du local",
+        "description": "Les horaires suivent l’heure locale de Paris (Europe/Paris). Les dates récurrentes de début de saison, au format MM-JJ, sont indépendantes des changements d’heure. Les valeurs proposées correspondent au calendrier Enedis fourni pour le local BSC : elles ne sont pas universelles et doivent être adaptées à votre contrat. Le tarif courant calculé reste une estimation selon ces paramètres. Les coûts cumulés restent calculés depuis les quatre index d’énergie, sans répartition horaire. Les débuts de créneau sont inclus et les fins exclues. Pour désactiver le deuxième créneau d’une saison, donnez-lui des heures de début et de fin identiques.",
+        "data": {
+          "low_season_start": "Début saison basse — MM-JJ (ex. 04-01)",
+          "high_season_start": "Début saison haute — MM-JJ (ex. 11-01)",
+          "summer_offpeak_1_start": "Saison basse : début HC 1",
+          "summer_offpeak_1_end": "Saison basse : fin HC 1",
+          "summer_offpeak_2_start": "Saison basse : début HC 2",
+          "summer_offpeak_2_end": "Saison basse : fin HC 2",
+          "winter_offpeak_1_start": "Saison haute : début HC 1",
+          "winter_offpeak_1_end": "Saison haute : fin HC 1",
+          "winter_offpeak_2_start": "Saison haute : début HC 2",
+          "winter_offpeak_2_end": "Saison haute : fin HC 2"
+        }
       }
     },
     "error": {
@@ -64,17 +80,23 @@
       "invalid_period_value": "La valeur ne correspond pas au format choisi : registre STGE 32 bits, ou numéro d’index distributeur de 1 à 4.",
       "invalid_mapping": "Choisissez HPH, HCH, HPB ou HCB pour chaque index.",
       "duplicate_mapping": "Chaque période doit être associée à un seul index.",
-      "invalid_rate": "Saisissez un nombre fini positif ou nul ; les pourcentages doivent être compris entre 0 et 100."
+      "invalid_rate": "Saisissez un nombre fini positif ou nul ; les pourcentages doivent être compris entre 0 et 100.",
+      "invalid_calendar_date": "Saisissez une date annuelle valide au format MM-JJ, par exemple 04-01. Le 29 février n’est pas accepté.",
+      "duplicate_season_start": "Les deux saisons doivent commencer à des dates différentes.",
+      "invalid_calendar_time": "Saisissez une heure valide au format HH:MM ou HH:MM:00, sans secondes non nulles.",
+      "empty_calendar_window": "Le premier créneau doit avoir une heure de fin différente de son heure de début.",
+      "overlapping_calendar_windows": "Les deux créneaux d’une saison ne doivent pas se chevaucher."
     }
   },
   "selector": {
     "period_format": {
       "options": {
-        "none": "Sans capteur de période courante",
+        "none": "Sans calcul de période courante",
         "label": "Libellé distributeur HPH / HCH / HPB / HCB",
         "stge_hex": "Registre STGE en hexadécimal",
         "stge_decimal": "Registre STGE en décimal",
-        "distributor_index": "Numéro d’index distributeur de 1 à 4"
+        "distributor_index": "Numéro d’index distributeur de 1 à 4",
+        "calendar": "Calendrier distributeur configuré (estimation)"
       }
     }
   },
@@ -94,7 +116,7 @@
       },
       "period": {
         "title": "La période d’acheminement en cours",
-        "description": "La période courante sert à afficher le prix actuel. Le calcul cumulé utilise toujours les quatre index. « Sans capteur » conserve ce calcul sans afficher de prix courant. Sélectionnez uniquement une information du calendrier distributeur : PTEC, LTARF et NTARF décrivent généralement le calendrier fournisseur et ne sont pas équivalents. Un libellé doit être exactement HPH, HCH, HPB ou HCB. Pour STGE, choisissez le format réellement fourni par votre module.",
+        "description": "La période courante sert à afficher le prix actuel. Le calcul cumulé utilise toujours les quatre index. Choisissez un capteur du calendrier distributeur, ou le mode Calendrier configuré pour estimer la période depuis les horaires renseignés, sans capteur de période. Aucun basculement automatique entre les deux modes. « Sans calcul de période courante » ne calcule pas de prix courant. PTEC, LTARF et NTARF décrivent généralement le calendrier fournisseur et ne sont pas équivalents. Un libellé doit être exactement HPH, HCH, HPB ou HCB. Pour STGE, choisissez le format réellement fourni par votre module.",
         "data": {
           "period_format": "Type d’information",
           "period_entity": "Capteur de période distributeur ou de registre STGE"
@@ -127,6 +149,22 @@
           "vat": "TVA",
           "cta": "CTA sur la part fixe d’acheminement"
         }
+      },
+      "calendar": {
+        "title": "Calendrier distributeur du local",
+        "description": "Les horaires suivent l’heure locale de Paris (Europe/Paris). Les dates récurrentes de début de saison, au format MM-JJ, sont indépendantes des changements d’heure. Les valeurs proposées correspondent au calendrier Enedis fourni pour le local BSC : elles ne sont pas universelles et doivent être adaptées à votre contrat. Le tarif courant calculé reste une estimation selon ces paramètres. Les coûts cumulés restent calculés depuis les quatre index d’énergie, sans répartition horaire. Les débuts de créneau sont inclus et les fins exclues. Pour désactiver le deuxième créneau d’une saison, donnez-lui des heures de début et de fin identiques.",
+        "data": {
+          "low_season_start": "Début saison basse — MM-JJ (ex. 04-01)",
+          "high_season_start": "Début saison haute — MM-JJ (ex. 11-01)",
+          "summer_offpeak_1_start": "Saison basse : début HC 1",
+          "summer_offpeak_1_end": "Saison basse : fin HC 1",
+          "summer_offpeak_2_start": "Saison basse : début HC 2",
+          "summer_offpeak_2_end": "Saison basse : fin HC 2",
+          "winter_offpeak_1_start": "Saison haute : début HC 1",
+          "winter_offpeak_1_end": "Saison haute : fin HC 1",
+          "winter_offpeak_2_start": "Saison haute : début HC 2",
+          "winter_offpeak_2_end": "Saison haute : fin HC 2"
+        }
       }
     },
     "error": {
@@ -142,7 +180,12 @@
       "invalid_period_value": "La valeur ne correspond pas au format choisi : registre STGE 32 bits, ou numéro d’index distributeur de 1 à 4.",
       "invalid_mapping": "Choisissez HPH, HCH, HPB ou HCB pour chaque index.",
       "duplicate_mapping": "Chaque période doit être associée à un seul index.",
-      "invalid_rate": "Saisissez un nombre fini positif ou nul ; les pourcentages doivent être compris entre 0 et 100."
+      "invalid_rate": "Saisissez un nombre fini positif ou nul ; les pourcentages doivent être compris entre 0 et 100.",
+      "invalid_calendar_date": "Saisissez une date annuelle valide au format MM-JJ, par exemple 04-01. Le 29 février n’est pas accepté.",
+      "duplicate_season_start": "Les deux saisons doivent commencer à des dates différentes.",
+      "invalid_calendar_time": "Saisissez une heure valide au format HH:MM ou HH:MM:00, sans secondes non nulles.",
+      "empty_calendar_window": "Le premier créneau doit avoir une heure de fin différente de son heure de début.",
+      "overlapping_calendar_windows": "Les deux créneaux d’une saison ne doivent pas se chevaucher."
     }
   }
 }

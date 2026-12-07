@@ -8,6 +8,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN, NAME, PERIODS, VERSION
+from .tariff_calendar import CALENDAR_TIME_ZONE
 
 
 @dataclass(frozen=True)
@@ -111,8 +112,17 @@ class CostSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        period_attributes = {
+            "period_source": self.manager.period_source,
+            "calendar_estimate": self.manager.calendar is not None,
+        }
+        if self.manager.calendar is not None:
+            period_attributes["calendar_time_zone"] = CALENDAR_TIME_ZONE
+        if self.definition.key in {"periode", "prix_actuel_htt", "prix_actuel_ttc", "cout_horaire_ttc"}:
+            return period_attributes
         if self.definition.key == "diagnostic":
             return {
+                **period_attributes,
                 "index_status": {p: r["status"] for p, r in self.manager.ledger.records.items()},
                 "last_observations": {p: r["last_at"] for p, r in self.manager.ledger.records.items()},
                 "notes": list(self.manager.ledger.notes),

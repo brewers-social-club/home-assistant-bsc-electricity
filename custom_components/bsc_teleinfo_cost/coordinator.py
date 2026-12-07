@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DEFAULTS, DOMAIN, PERIODS
 from .core import Ledger, decode_period, parse_power
+from .tariff_calendar import CALENDAR_DEFAULTS, TariffCalendar
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,10 +27,12 @@ class CostManager:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
-        self.config = {**DEFAULTS, **entry.data, **entry.options}
+        self.config = {**DEFAULTS, **CALENDAR_DEFAULTS, **entry.data, **entry.options}
         self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self.ledger: Ledger
         self.period = None
+        self.period_source = "unavailable"
+        self.calendar = None
         self.power_kw = None
         self.mean_rate_ttc = None
         self._listeners = set()
@@ -42,6 +45,11 @@ class CostManager:
         self._samples = deque(maxlen=600)
 
     async def async_start(self):
+        if self.config.get("period_format") == "calendar":
+            try:
+                self.calendar = TariffCalendar.from_config(self.config)
+            except (ValueError, KeyError, TypeError) as error:
+                raise ConfigEntryError("Le calendrier distributeur est invalide. Vérifiez les dates et horaires dans les options.") from error
         try:
             self.ledger = Ledger(self.config, await self.store.async_load())
         except (ValueError, KeyError, TypeError) as error:
@@ -98,12 +106,19 @@ class CostManager:
                 observed_at,
             )
         self.ledger.accrue_fixed(now, self.hass.config.time_zone)
-        period_state = self.hass.states.get(self.config.get("period_entity", ""))
-        mapping = {i: self.config.get(f"index{i}_period") for i in range(1, 5)}
-        self.period = decode_period(
-            period_state.state if period_state is not None else None,
-            self.config.get("period_format", "none"), mapping,
-        )
+        if self.calendar is not None:
+            # The calendar only supplies the displayed current period. The
+            # four meter registers above remain the basis for every energy cost.
+            self.period = self.calendar.period_at(now)
+            self.period_source = "calendar"
+        else:
+            period_state = self.hass.states.get(self.config.get("period_entity", ""))
+            mapping = {i: self.config.get(f"index{i}_period") for i in range(1, 5)}
+            self.period = decode_period(
+                period_state.state if period_state is not None else None,
+                self.config.get("period_format", "none"), mapping,
+            )
+            self.period_source = "meter" if self.period is not None else "unavailable"
         power_state = self.hass.states.get(self.config.get("power_entity", ""))
         self.power_kw = parse_power(
             power_state.state if power_state is not None else None,

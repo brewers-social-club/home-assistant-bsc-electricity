@@ -16,7 +16,7 @@
       },
       "period": {
         "title": "Current distribution tariff period",
-        "description": "The current period is used to display the current unit price. Accumulated costs always use the four energy registers. With no period sensor, accumulated costs remain available but the current price does not. Select distributor-calendar information only: PTEC, LTARF and NTARF usually refer to the supplier calendar and are not interchangeable. A label must be exactly HPH, HCH, HPB or HCB. For STGE, select the representation actually exposed by your device.",
+        "description": "The current period is used to display the current unit price. Accumulated costs always use the four energy registers. Choose a distributor-calendar sensor or Configured calendar to estimate the period from the entered schedule without a period sensor. There is no automatic switch between these modes. No current-period calculation means no current price is displayed. PTEC, LTARF and NTARF usually refer to the supplier calendar and are not interchangeable. A label must be exactly HPH, HCH, HPB or HCB. For STGE, select the representation actually exposed by your device.",
         "data": {
           "period_format": "Information type",
           "period_entity": "Distributor period or STGE register sensor"
@@ -49,6 +49,22 @@
           "vat": "VAT",
           "cta": "CTA on the fixed distribution charge"
         }
+      },
+      "calendar": {
+        "title": "Distribution calendar for the premises",
+        "description": "Times use local Paris time (Europe/Paris). Recurring season start dates use MM-DD and are independent of daylight-saving changes. The proposed values come from the Enedis calendar supplied for the BSC premises: they are not universal and must match your contract. The calculated current tariff is an estimate based on these settings. Accumulated costs still come from the four energy registers, without allocating energy by time. Window starts are inclusive and ends exclusive. To disable a season’s second window, give it identical start and end times.",
+        "data": {
+          "low_season_start": "Low-season start — MM-DD (e.g. 04-01)",
+          "high_season_start": "High-season start — MM-DD (e.g. 11-01)",
+          "summer_offpeak_1_start": "Low season: off-peak window 1 starts",
+          "summer_offpeak_1_end": "Low season: off-peak window 1 ends",
+          "summer_offpeak_2_start": "Low season: off-peak window 2 starts",
+          "summer_offpeak_2_end": "Low season: off-peak window 2 ends",
+          "winter_offpeak_1_start": "High season: off-peak window 1 starts",
+          "winter_offpeak_1_end": "High season: off-peak window 1 ends",
+          "winter_offpeak_2_start": "High season: off-peak window 2 starts",
+          "winter_offpeak_2_end": "High season: off-peak window 2 ends"
+        }
       }
     },
     "error": {
@@ -64,17 +80,23 @@
       "invalid_period_value": "The state does not match the chosen format: a 32-bit STGE register or a distributor register number from 1 to 4.",
       "invalid_mapping": "Select HPH, HCH, HPB or HCB for each register.",
       "duplicate_mapping": "Each period must map to exactly one register.",
-      "invalid_rate": "Enter a finite nonnegative number; percentages must be between 0 and 100."
+      "invalid_rate": "Enter a finite nonnegative number; percentages must be between 0 and 100.",
+      "invalid_calendar_date": "Enter a valid recurring date as MM-DD, for example 04-01. February 29 is not supported.",
+      "duplicate_season_start": "The two seasons must start on different dates.",
+      "invalid_calendar_time": "Enter a valid time as HH:MM or HH:MM:00, without nonzero seconds.",
+      "empty_calendar_window": "The first window must have different start and end times.",
+      "overlapping_calendar_windows": "The two windows of a season must not overlap."
     }
   },
   "selector": {
     "period_format": {
       "options": {
-        "none": "No current-period sensor",
+        "none": "No current-period calculation",
         "label": "Distributor label HPH / HCH / HPB / HCB",
         "stge_hex": "STGE register in hexadecimal",
         "stge_decimal": "STGE register in decimal",
-        "distributor_index": "Distributor register number from 1 to 4"
+        "distributor_index": "Distributor register number from 1 to 4",
+        "calendar": "Configured distribution calendar (estimate)"
       }
     }
   },
@@ -94,7 +116,7 @@
       },
       "period": {
         "title": "Current distribution tariff period",
-        "description": "The current period is used to display the current unit price. Accumulated costs always use the four energy registers. With no period sensor, accumulated costs remain available but the current price does not. Select distributor-calendar information only: PTEC, LTARF and NTARF usually refer to the supplier calendar and are not interchangeable. A label must be exactly HPH, HCH, HPB or HCB. For STGE, select the representation actually exposed by your device.",
+        "description": "The current period is used to display the current unit price. Accumulated costs always use the four energy registers. Choose a distributor-calendar sensor or Configured calendar to estimate the period from the entered schedule without a period sensor. There is no automatic switch between these modes. No current-period calculation means no current price is displayed. PTEC, LTARF and NTARF usually refer to the supplier calendar and are not interchangeable. A label must be exactly HPH, HCH, HPB or HCB. For STGE, select the representation actually exposed by your device.",
         "data": {
           "period_format": "Information type",
           "period_entity": "Distributor period or STGE register sensor"
@@ -127,6 +149,22 @@
           "vat": "VAT",
           "cta": "CTA on the fixed distribution charge"
         }
+      },
+      "calendar": {
+        "title": "Distribution calendar for the premises",
+        "description": "Times use local Paris time (Europe/Paris). Recurring season start dates use MM-DD and are independent of daylight-saving changes. The proposed values come from the Enedis calendar supplied for the BSC premises: they are not universal and must match your contract. The calculated current tariff is an estimate based on these settings. Accumulated costs still come from the four energy registers, without allocating energy by time. Window starts are inclusive and ends exclusive. To disable a season’s second window, give it identical start and end times.",
+        "data": {
+          "low_season_start": "Low-season start — MM-DD (e.g. 04-01)",
+          "high_season_start": "High-season start — MM-DD (e.g. 11-01)",
+          "summer_offpeak_1_start": "Low season: off-peak window 1 starts",
+          "summer_offpeak_1_end": "Low season: off-peak window 1 ends",
+          "summer_offpeak_2_start": "Low season: off-peak window 2 starts",
+          "summer_offpeak_2_end": "Low season: off-peak window 2 ends",
+          "winter_offpeak_1_start": "High season: off-peak window 1 starts",
+          "winter_offpeak_1_end": "High season: off-peak window 1 ends",
+          "winter_offpeak_2_start": "High season: off-peak window 2 starts",
+          "winter_offpeak_2_end": "High season: off-peak window 2 ends"
+        }
       }
     },
     "error": {
@@ -142,7 +180,12 @@
       "invalid_period_value": "The state does not match the chosen format: a 32-bit STGE register or a distributor register number from 1 to 4.",
       "invalid_mapping": "Select HPH, HCH, HPB or HCB for each register.",
       "duplicate_mapping": "Each period must map to exactly one register.",
-      "invalid_rate": "Enter a finite nonnegative number; percentages must be between 0 and 100."
+      "invalid_rate": "Enter a finite nonnegative number; percentages must be between 0 and 100.",
+      "invalid_calendar_date": "Enter a valid recurring date as MM-DD, for example 04-01. February 29 is not supported.",
+      "duplicate_season_start": "The two seasons must start on different dates.",
+      "invalid_calendar_time": "Enter a valid time as HH:MM or HH:MM:00, without nonzero seconds.",
+      "empty_calendar_window": "The first window must have different start and end times.",
+      "overlapping_calendar_windows": "The two windows of a season must not overlap."
     }
   }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 — 2026-12-07
+
+Le prix courant peut désormais être calculé à partir du calendrier distributeur lorsque le lecteur TIC n'expose pas la période active.
+
+- Mode calendrier explicite dans les formulaires de configuration et d'options, en français et anglais.
+- Débuts de saison et deux créneaux d'heures creuses par saison modifiables ; exemple initial issu du calendrier Enedis BSC.
+- Horaires en Europe/Paris, changements d'heure automatiques, bornes à la minute et créneaux traversant minuit.
+- Validation des dates, horaires et chevauchements ; provenance du prix visible dans les attributs des capteurs.
+- Conservation du mode existant lors d'une mise à jour et absence de bascule automatique en cas de perte du capteur TIC.
+- Comptabilité inchangée : les quatre index distributeur restent obligatoires et déterminent les consommations facturées, indépendamment du calendrier.
+
+Le mode calendrier ne remplace pas un lecteur TIC standard et ne déduit pas la correspondance EASD01–EASD04. Les paramètres horaires doivent suivre les éventuelles modifications d'Enedis. Les tests isolés ne remplacent pas une validation sur le compteur du local.
+
 ## 0.1.0 — 2026-12-07
 
 Première version publique de BSC Électricité 4 saisons.
