@@ -104,7 +104,7 @@ Pour le **prix du kWh en cours**, choisir un capteur de période ou le mode cale
 | STGE hexadécimal | Le registre STGE brut, par exemple une chaîne de huit caractères. Les chaînes composées uniquement de chiffres restent interprétées en hexadécimal. |
 | STGE décimal | Une intégration qui expose explicitement le registre complet comme entier décimal. |
 | Index distributeur 1 à 4 | Une entité qui décode déjà le numéro d'index distributeur actif. |
-| Calendrier distributeur configurable | Aucun capteur de période : renseigner les dates de saison et les horaires locaux d'heures creuses. |
+| Calendrier distributeur configuré (estimation) | Aucun capteur de période : renseigner les dates de saison et les horaires locaux d'heures creuses. |
 
 STGE utilise les bits **14 et 15** pour l'index distributeur. Les bits 10 à 13 et NTARF concernent le fournisseur. Si le bit d'horloge dégradée est actif, le prix courant est indisponible. Source : [spécification TIC Enedis](https://www.enedis.fr/media/2035/download), sections relatives aux index et au registre STGE.
 
@@ -114,7 +114,7 @@ Avec le choix « Aucun capteur de période », les dépenses cumulées fonctionn
 
 ### Mode calendrier distributeur — depuis la version 0.2.0
 
-Dans l'étape **Période distributeur**, sélectionner **Calendrier distributeur configurable** et laisser le capteur de période vide. L'étape suivante permet de vérifier les débuts de saison et les deux créneaux d'heures creuses de chaque saison. Les valeurs préremplies viennent du calendrier Enedis du local BSC : **ce ne sont pas des horaires universels**.
+Dans l'étape **La période d’acheminement en cours**, sélectionner **Calendrier distributeur configuré (estimation)** et laisser le capteur de période vide. L'étape suivante permet de vérifier les débuts de saison et les deux créneaux d'heures creuses de chaque saison. Les valeurs préremplies viennent du calendrier Enedis du local BSC : **ce ne sont pas des horaires universels**.
 
 | Saison | Dates préremplies | Heures creuses préremplies | Périodes |
 |---|---|---|---|
