@@ -26,6 +26,7 @@ from custom_components.bsc_teleinfo_cost.config_flow import (
     _rates_schema,
 )
 from custom_components.bsc_teleinfo_cost.const import DOMAIN
+from custom_components.bsc_teleinfo_cost.tariff_calendar import CALENDAR_DEFAULTS
 
 
 METER_MAPPING = {
@@ -81,7 +82,9 @@ class MappingFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
         flow.handler = DOMAIN
         flow.context = {"source": config_entries.SOURCE_USER}
 
-        result = await flow.async_step_mapping(METER_MAPPING)
+        calendar = await flow.async_step_mapping(METER_MAPPING)
+        self.assertEqual(calendar["step_id"], "calendar")
+        result = await flow.async_step_calendar(dict(CALENDAR_DEFAULTS))
         self.assertEqual(result["type"], data_entry_flow.FlowResultType.FORM)
         self.assertEqual(result["step_id"], "rates")
         self.assertEqual(result["errors"], {})
@@ -111,7 +114,9 @@ class MappingFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
         inputs = {**RATE_DEFAULTS, "supply": 0.15432}
         flow._values = {"name": "Existing local", **inputs, **METER_MAPPING}
 
-        result = await flow.async_step_mapping(METER_MAPPING)
+        calendar = await flow.async_step_mapping(METER_MAPPING)
+        self.assertEqual(calendar["step_id"], "calendar")
+        result = await flow.async_step_calendar(dict(CALENDAR_DEFAULTS))
         self.assertEqual(result["type"], data_entry_flow.FlowResultType.FORM)
         self.assertEqual(result["step_id"], "rates")
         self.assertEqual(result["errors"], {})

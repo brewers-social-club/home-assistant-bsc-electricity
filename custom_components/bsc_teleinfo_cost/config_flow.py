@@ -255,7 +255,7 @@ class _FlowSteps:
                     return await self.async_step_calendar()
                 if period_format in {"stge_hex", "stge_decimal", "distributor_index"}:
                     return await self.async_step_mapping()
-                return await self.async_step_rates()
+                return await self.async_step_calendar()
         return self._show("period", _period_schema(), errors, user_input)
 
     async def async_step_mapping(
@@ -275,7 +275,9 @@ class _FlowSteps:
                     selected.append(period)
             if not errors:
                 values.update({key: user_input[key] for key in MAPPING_KEYS})
-                return await self.async_step_rates()
+                # The hourly chart uses the verified distributor schedule even
+                # when the live price continues to follow the TIC register.
+                return await self.async_step_calendar()
         return self._show("mapping", _mapping_schema(), errors, user_input)
 
     async def async_step_calendar(

@@ -1,21 +1,31 @@
 # Validation — 8 décembre 2026
 
-- Version 0.2.1 : 84 tests isolés réussis — 27 tests du moteur, 28 tests de logique de configuration, 9 tests du coordinateur et 20 tests du calendrier.
-- 4 tests supplémentaires réussis avec les véritables composants de Home Assistant, sur les versions 2026.11.0 et 2026.12.0, sous Python 3.14.10.
-- Défaut de saisie des prix reproduit avant correction : `NumberSelector` rejetait le pas `0.00001`, provoquant une erreur lors du passage de la correspondance des index aux prix. Le pas `"any"` accepte les cinq décimales sans arrondi.
-- Les tests Home Assistant vérifient les sélecteurs, la sérialisation du formulaire pour l'interface, la transition vers les prix dans la configuration et les options, et la conservation des montants à cinq décimales.
-- Syntaxe Python, fichiers JSON et exemple YAML vérifiés.
-- Tests du moteur exécutés sans Home Assistant.
-- Tests isolés de logique de configuration et du coordinateur exécutés avec des doubles minimaux des interfaces Home Assistant.
-- Frontières horaires et saisonnières, changements d'heure Europe/Paris, validation des créneaux et compatibilité des configurations 0.1.0 vérifiés.
-- Les tests du coordinateur confirment que le calendrier ne réaffecte jamais les consommations des quatre index et qu'une perte de source TIC ne déclenche aucune bascule automatique.
-- Les tests Home Assistant ne lancent pas de serveur et ne couvrent pas le cycle de vie complet de l'intégration ni un navigateur réel.
-- Raccordement aux entités, correspondance EASD/périodes et sélection dans le tableau Énergie à vérifier sur l'installation du local.
+## Version 0.3.0
 
-Commandes reproductibles depuis le dossier extrait :
+- 114 tests Python isolés réussis : moteur de comptabilité, configuration, coordinateur, calendrier et 30 tests du calcul horaire.
+- 19 tests réussis avec les véritables composants Home Assistant 2026.12.0, sous Python 3.14.10 : formulaires, autorisations, API horaire, observations Recorder, préférences Énergie et chargement automatique du module JavaScript.
+- La matrice GitHub Actions exécute aussi les tests Home Assistant sur la version minimale 2026.11.0.
+- 7 tests JavaScript de logique de carte réussis ; syntaxe du module vérifiée.
+- Un scénario navigateur Chromium teste les thèmes clair/sombre et les tailles téléphone/ordinateur avec des données de démonstration. Les captures et son rapport sont conservés par le job `Hourly card in a real browser` dans GitHub Actions.
+- Aucune connexion à un compteur réel ni à l'instance Home Assistant de l'utilisateur.
+
+## Cas horaires vérifiés
+
+- L'incrément 05:56 → 06:08 va entièrement dans 05:06–06:06, car 10 minutes précèdent la limite et 2 la suivent.
+- En cas d'égalité, l'heure la plus récente gagne ; une heure hors du jour demandé ou encore en cours n'est pas réaffectée à une barre visible.
+- Heures de 3 600 secondes, jours de 23/25 heures, limites saisonnières à minuit et révisions de prix dans l'heure.
+- Le calendrier contractuel et les quatre prix historiques évitent qu'un STGE reçu à 06:06:20 décale le tarif prévu à 06:06.
+- Relevés synthétiques de début d'historique distingués des observations réelles ; voisins réellement enregistrés et timestamp `last_reported` conservés, sans mesure fabriquée à l'heure de la requête.
+- Compteurs en baisse, données restaurées/incomplètes, unités invalides et heures non couvertes restent des lacunes, pas des zéros.
+- Coût général conservé depuis son compteur monétaire ; équipements au prix historique du créneau retenu ; aucune interpolation ni ventilation proportionnelle.
+- Parents/enfants sans double comptage, enfant manquant, hiérarchie invalide, solde signé et écarts de mesure visibles.
+- Droits de lecture vérifiés avant Recorder et avant réutilisation du cache ; identifiants d'équipements non autorisés masqués.
+
+## Commandes reproductibles
 
 ```bash
 python3 -m unittest discover -s tests -v
+node --test tests_js/hourly-card.test.cjs
 ```
 
 Dans un environnement virtuel Python 3.14 avec la version de Home Assistant à vérifier :
@@ -24,3 +34,13 @@ Dans un environnement virtuel Python 3.14 avec la version de Home Assistant à v
 python -m pip install "homeassistant==2026.12.0"
 python -m unittest discover -s tests_ha -v
 ```
+
+Pour le navigateur, avec Node et Playwright :
+
+```bash
+npm install --no-save --ignore-scripts --package-lock=false playwright@1.62.1
+npx playwright install --with-deps chromium
+node tests_js/browser-check.mjs
+```
+
+Les tests API isolent les entrées/sorties Recorder et ne lancent pas de serveur HA. Le scénario navigateur utilise une réponse API synthétique : il valide la carte et les interactions, pas le raccordement à un compteur.

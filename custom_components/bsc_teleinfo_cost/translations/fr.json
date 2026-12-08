@@ -52,7 +52,7 @@
       },
       "calendar": {
         "title": "Calendrier distributeur du local",
-        "description": "Les horaires suivent l’heure locale de Paris (Europe/Paris). Les dates récurrentes de début de saison, au format MM-JJ, sont indépendantes des changements d’heure. Les valeurs proposées correspondent au calendrier Enedis fourni pour le local BSC : elles ne sont pas universelles et doivent être adaptées à votre contrat. Le tarif courant calculé reste une estimation selon ces paramètres. Les coûts cumulés restent calculés depuis les quatre index d’énergie, sans répartition horaire. Les débuts de créneau sont inclus et les fins exclues. Pour désactiver le deuxième créneau d’une saison, donnez-lui des heures de début et de fin identiques.",
+        "description": "Vérifiez les dates et horaires du distributeur pour la vue horaire : elle affiche uniquement des heures terminées de XX:06 à l'heure suivante à :06, à un seul tarif. Les valeurs proposées correspondent au calendrier Enedis du local BSC et doivent être adaptées à votre contrat. Les dates de début de saison sont au format MM-JJ ; les horaires suivent Europe/Paris et ses changements d'heure. Avec une source TIC sélectionnée, le prix courant continue de suivre le compteur. Le suivi cumulé reste calculé à partir des quatre index. En mode Calendrier configuré, ces mêmes horaires servent aussi à estimer le prix courant. Pour désactiver le deuxième créneau, donnez-lui des heures de début et de fin identiques.",
         "data": {
           "low_season_start": "Début saison basse — MM-JJ (ex. 04-01)",
           "high_season_start": "Début saison haute — MM-JJ (ex. 11-01)",
@@ -152,7 +152,7 @@
       },
       "calendar": {
         "title": "Calendrier distributeur du local",
-        "description": "Les horaires suivent l’heure locale de Paris (Europe/Paris). Les dates récurrentes de début de saison, au format MM-JJ, sont indépendantes des changements d’heure. Les valeurs proposées correspondent au calendrier Enedis fourni pour le local BSC : elles ne sont pas universelles et doivent être adaptées à votre contrat. Le tarif courant calculé reste une estimation selon ces paramètres. Les coûts cumulés restent calculés depuis les quatre index d’énergie, sans répartition horaire. Les débuts de créneau sont inclus et les fins exclues. Pour désactiver le deuxième créneau d’une saison, donnez-lui des heures de début et de fin identiques.",
+        "description": "Vérifiez les dates et horaires du distributeur pour la vue horaire : elle affiche uniquement des heures terminées de XX:06 à l'heure suivante à :06, à un seul tarif. Les valeurs proposées correspondent au calendrier Enedis du local BSC et doivent être adaptées à votre contrat. Les dates de début de saison sont au format MM-JJ ; les horaires suivent Europe/Paris et ses changements d'heure. Avec une source TIC sélectionnée, le prix courant continue de suivre le compteur. Le suivi cumulé reste calculé à partir des quatre index. En mode Calendrier configuré, ces mêmes horaires servent aussi à estimer le prix courant. Pour désactiver le deuxième créneau, donnez-lui des heures de début et de fin identiques.",
         "data": {
           "low_season_start": "Début saison basse — MM-JJ (ex. 04-01)",
           "high_season_start": "Début saison haute — MM-JJ (ex. 11-01)",

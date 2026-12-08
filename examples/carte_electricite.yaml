@@ -1,4 +1,5 @@
-# Carte native : coller dans « Ajouter une carte → Manuel ».
+# Carte complète : coller dans « Ajouter une carte → Manuel ».
+# Depuis 0.3.0, la vue horaire est chargée automatiquement par l'intégration.
 # Adapter les identifiants si Home Assistant a ajouté un suffixe.
 type: vertical-stack
 cards:
@@ -7,6 +8,9 @@ cards:
       ## Électricité du local
       Prix du contrat et dépenses suivies depuis l'installation.
       Les montants TTC sont estimés avec les taxes configurées.
+  - type: custom:bsc-electricity-hourly-card
+    title: Coût par heure et par équipement
+    devices: energy
   - type: entities
     show_header_toggle: false
     entities:
@@ -72,5 +76,10 @@ cards:
         name: Abonnement cumulé TTC estimé
       - entity: sensor.bsc_electricite_cout_total_ttc
         name: Total cumulé TTC estimé
-      - entity: sensor.bsc_electricite_diagnostic
-        name: État des données
+  - type: markdown
+    content: >-
+      {% set complete = state_attr('sensor.bsc_electricite_energie_suivie', 'donnees_completes') %}
+      **État des données :**
+      {% if complete == true %}suivi opérationnel.
+      {% elif complete == false %}relevés incomplets ; vérifiez les quatre index téléinfo.
+      {% else %}en attente des premières données.{% endif %}

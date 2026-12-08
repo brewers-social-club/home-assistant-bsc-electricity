@@ -4,10 +4,11 @@
   "categories": ["helpers.calculate_value", "energy.energy_prices", "energy.meters_monitoring"],
   "codeowners": ["@brewers-social-club"],
   "config_flow": true,
+  "dependencies": ["frontend", "recorder"],
   "documentation": "https://github.com/brewers-social-club/home-assistant-bsc-electricity",
   "integration_type": "helper",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/brewers-social-club/home-assistant-bsc-electricity/issues",
   "requirements": [],
-  "version": "0.2.1"
+  "version": "0.3.0"
 }

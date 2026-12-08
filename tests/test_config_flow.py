@@ -196,7 +196,7 @@ class ConfigFlowLogicTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_period_none_needs_no_sensor(self):
         result = await self.make_flow().async_step_period({"period_format": "none"})
-        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(result["step_id"], "calendar")
 
     async def test_period_sensor_required_for_other_formats(self):
         result = await self.make_flow().async_step_period({"period_format": "label"})
@@ -215,7 +215,7 @@ class ConfigFlowLogicTests(unittest.IsolatedAsyncioTestCase):
         result = await self.make_flow().async_step_period(
             {"period_format": "label", "period_entity": "sensor.label"}
         )
-        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(result["step_id"], "calendar")
 
     async def test_stge_requires_explicit_mapping_without_defaults(self):
         flow = self.make_flow()
@@ -250,7 +250,7 @@ class ConfigFlowLogicTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_valid_mapping_advances(self):
         result = await self.make_flow().async_step_mapping(self.mapping)
-        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(result["step_id"], "calendar")
 
     async def test_rate_percentages_and_finiteness_checked(self):
         for key, value in (("vat", 101), ("cta", -1), ("supply", float("inf"))):
@@ -410,10 +410,15 @@ class ConfigFlowLogicTests(unittest.IsolatedAsyncioTestCase):
         result = await flow.async_step_period(
             {"period_format": "label", "period_entity": "sensor.label"}
         )
-        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(result["step_id"], "calendar")
         self.assertEqual(flow._values["period_format"], "label")
         self.assertEqual(flow._values["period_entity"], "sensor.label")
         self.assertEqual(flow._values["summer_offpeak_2_start"], "14:00")
+        result = await flow.async_step_calendar({"summer_offpeak_2_start": "14:30"})
+        self.assertEqual(result["step_id"], "rates")
+        self.assertEqual(flow._values["summer_offpeak_2_start"], "14:30")
+        self.assertEqual(flow._values["period_format"], "label")
+        self.assertEqual(flow._values["period_entity"], "sensor.label")
 
     async def test_existing_entry_does_not_automatically_enable_calendar(self):
         flow = self.make_flow(options=True)

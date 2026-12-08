@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+Vue horaire des coûts et des équipements, intégrée au même dépôt.
+
+- Carte `custom:bsc-electricity-hourly-card` chargée automatiquement, avec navigation par jour, détail au toucher et couleurs HP/HC.
+- Heures terminées de XX:06 à l'heure suivante à :06 ; changements d'heure et de saison pris en compte.
+- Chaque incrément entre deux relevés est affecté entièrement à l'heure couvrant la plus grande durée de cet intervalle ; égalité vers la plus récente, sans prorata.
+- Reprise des appareils du tableau Énergie, sélection manuelle possible, gestion des sous-compteurs imbriqués et solde non attribué.
+- Calendrier distributeur vérifiable dans tous les modes de configuration ; prix historiques par période et comptabilité Linky conservée.
+- API locale en lecture seule, droits par entité vérifiés et utilisation de l'historique brut Recorder.
+- Exemple de carte corrigé : l'état des données ne dépend plus d'un identifiant supposé du capteur de diagnostic.
+- Tests du moteur horaire, de l'API Home Assistant et de la carte JavaScript.
+
 ## 0.2.1 — 2026-12-08
 
 Correction de l'erreur « Unknown error occurred » lors de l'ouverture du formulaire des prix, notamment après la validation de la correspondance des quatre index.

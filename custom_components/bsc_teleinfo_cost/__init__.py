@@ -11,6 +11,16 @@ from .coordinator import CostManager
 PLATFORMS = [Platform.SENSOR, Platform.BUTTON]
 
 
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Load the local hourly card and its read-only history command once."""
+    from .frontend import async_setup_frontend
+    from .hourly_api import async_setup as async_setup_hourly_api
+
+    await async_setup_frontend(hass)
+    async_setup_hourly_api(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     manager = CostManager(hass, entry)
     await manager.async_start()

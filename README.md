@@ -9,7 +9,7 @@ Local electricity cost tracking for French four-period distributor tariffs. Conf
 [![Ouvrir dans le Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=brewers-social-club&repository=home-assistant-bsc-electricity&category=integration)
 [![Configurer dans Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bsc_teleinfo_cost)
 
-**Version : 0.2.1 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
+**Version : 0.3.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
 
 Le module calcule les dépenses à partir des différences entre index, conserve les montants acquis lors d'un changement de prix et suit les frais fixes séparément. Les tarifs préremplis sont **un exemple de contrat**, pas un tarif universel : adaptez toutes les composantes à votre propre facture. Le module utilise les capteurs déjà présents dans Home Assistant ; il n'accède pas au port série et ne demande aucune clé API.
 
@@ -18,7 +18,7 @@ Le module calcule les dépenses à partir des différences entre index, conserve
 1. Cliquer sur **Ouvrir dans le Marketplace** ci-dessus, puis choisir votre instance Home Assistant.
 2. Confirmer l'ajout du dépôt personnalisé si demandé. Une connexion GitHub peut être demandée par Marketplace pour ajouter un dépôt hors catalogue.
 3. Installer l'intégration. Sur Home Assistant 2026.11+, la première installation peut ouvrir directement son formulaire de configuration.
-4. Sélectionner les **quatre index distributeur** après activation du mode TIC standard, choisir la source de période (capteur du compteur ou calendrier horaire), puis vérifier les tarifs. Il est possible de télécharger le module avant de disposer de ces index, mais leur présence est nécessaire pour terminer sa configuration, y compris en mode calendrier.
+4. Sélectionner les **quatre index distributeur** après activation du mode TIC standard, choisir la source du prix courant, puis vérifier le calendrier distributeur et les tarifs. Le calendrier sert à la vue horaire même quand le prix courant suit la TIC. Il est possible de télécharger le module avant de disposer de ces index, mais leur présence est nécessaire pour terminer sa configuration.
 
 Si le bouton ne s'ouvre pas : **Paramètres → Marketplace → Ajouter depuis un lien**, puis coller :
 
@@ -140,8 +140,9 @@ Références : [Enedis, TURPE 7, saisons et quatre classes temporelles](https://
 4. Ouvrir **Paramètres → Appareils et services → Ajouter une intégration** et rechercher **BSC Électricité 4 saisons**.
 5. Sélectionner les quatre entités d'index : HPH, HCH, HPB, HCB. Les unités Wh, kWh et MWh sont prises en charge. Chaque index doit être sélectionné une seule fois.
 6. Facultativement, sélectionner une puissance **active** en W ou kW. Ne pas sélectionner PAPP/SINSTS en VA. Laisser vide si vous ne disposez que de puissance apparente.
-7. Facultativement, choisir le capteur de période distributeur/STGE et renseigner sa correspondance entre index et périodes, ou choisir le calendrier distributeur et vérifier ses dates et horaires.
-8. Vérifier et valider les composantes du contrat et les taxes.
+7. Facultativement, choisir le capteur de période distributeur/STGE et renseigner sa correspondance entre index et périodes, ou choisir le mode calendrier pour le prix courant.
+8. Vérifier les dates et horaires du distributeur : la vue horaire les utilise dans tous les modes. Les valeurs proposées correspondent au local BSC, pas à tous les compteurs.
+9. Vérifier et valider les composantes du contrat et les taxes.
 
 Les réglages sont modifiables depuis l'entrée de cette intégration, via **Configurer/Options**. Le calcul commence aux index présents lors de la mise en service du module : l'historique complet du compteur n'est pas ajouté à la dépense.
 
@@ -186,16 +187,41 @@ Ne pas ajouter à la fois l'énergie suivie globale et les quatre index comme de
 
 Si votre interface Énergie ne propose pas le capteur de coût, la carte fournie fonctionne indépendamment. Les entités doivent être enregistrées par Recorder et leurs premières statistiques peuvent prendre quelques minutes.
 
-Le fichier `examples/carte_electricite.yaml` fournit une carte native Home Assistant, sans carte personnalisée à installer :
+Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) fournit une vue complète. La carte horaire est incluse et chargée automatiquement par l'intégration ; aucun second dépôt ni ressource Lovelace manuelle n'est nécessaire :
 
 - période et prix courant ;
 - coût horaire moyen ;
+- graphique horaire en euros, détail par équipement et couleur HP/HC ;
 - dépenses de consommation du jour et du mois ;
 - dépense totale du mois avec abonnement ;
 - tableau des quatre tarifs ;
-- diagnostic et cumuls.
+- état des données et cumuls, sans dépendance à un identifiant supposé du capteur de diagnostic.
 
 Copier son contenu dans une carte manuelle. Adapter les identifiants si Home Assistant les a renommés. Les statistiques jour/mois proviennent des capteurs cumulatifs, avec le type `change` : [documentation de la carte Statistic](https://www.home-assistant.io/dashboards/statistic/).
+
+### Vue du coût horaire et des équipements — depuis 0.3.0
+
+Après la mise à jour, redémarrer Home Assistant puis rouvrir le tableau de bord. Pour ajouter uniquement le graphique, coller cette configuration dans une carte manuelle :
+
+```yaml
+type: custom:bsc-electricity-hourly-card
+title: Coût par heure et par équipement
+devices: energy
+```
+
+Les équipements sont repris automatiquement dans les paramètres **Énergie → Appareils individuels**. Chaque équipement doit disposer d'un index d'énergie cumulée en Wh/kWh/MWh enregistré par Recorder. Une mesure de puissance seule ou une statistique externe sans historique brut ne suffit pas. Pour une sélection explicite, voir [`examples/carte_cout_horaire.yaml`](examples/carte_cout_horaire.yaml).
+
+- **Une barre par heure terminée, de XX:06 à l'heure suivante à :06**, en Europe/Paris. La journée du graphique va de 00:06 à 00:06 le lendemain. Les jours de changement d'heure comportent 23 ou 25 heures réelles ; les détails distinguent les deux occurrences de l'heure répétée.
+- **Vert : heures creuses ; orange : heures pleines.** La bande tarifaire est séparée des couleurs des équipements. Toucher une barre affiche l'intervalle, le tarif historique, les kWh et les euros par équipement.
+- **Règle d'affectation :** toute la consommation entre deux relevés réels va au créneau avec lequel cet intervalle a la plus grande durée en commun. En cas d'égalité, le plus récent est retenu. Exemple : 05:56 → 06:08 représente 10 minutes dans 05:06–06:06 et 2 minutes dans 06:06–07:06 ; tout l'incrément va au premier créneau. Aucun prorata ni interpolation n'est appliqué. Un long trou de mesures peut donc regrouper la consommation sur une seule barre.
+- **Coût général :** les différences du coût cumulé Linky sont conservées et réparties selon cette règle, sans modifier la comptabilité existante. **Équipements :** l'énergie affectée à l'heure est multipliée par son prix historique. Les frais fixes ne sont pas inclus dans le graphique.
+- **Tarif de chaque heure :** le calendrier distributeur configuré fixe la période ; le prix provient de l'historique du capteur BSC correspondant à cette période. Un retard de publication du STGE ne décale ainsi pas les horaires contractuels. Une heure traversant un changement de saison ou de prix reste une lacune : elle n'a pas un tarif unique.
+- Les équipements imbriqués ne sont pas comptés deux fois : la part propre d'un parent est séparée de ses enfants. Le solde est nommé **Non attribué**. Si les appareils dépassent le total général, le détail montre l'écart ; aucune mise à l'échelle ne le dissimule.
+- Seuls les relevés bruts disponibles sont utilisés. Les heures incomplètes, resets et données indisponibles ne deviennent pas des zéros ; les prix actuels ne remplacent pas des prix historiques manquants. La durée d'historique dépend de la rétention Recorder. L'affectation temporelle est une convention de répartition, pas une mesure physique supplémentaire à la seconde exacte.
+
+Les horaires actuellement configurés servent aussi à classer les jours consultés : les anciens calendriers distributeur ne sont pas archivés automatiquement. Le total monétaire Linky enregistré reste conservé.
+
+Pour vérifier ou modifier les horaires, ouvrir **Configurer/Options** de BSC et avancer jusqu'au calendrier distributeur. Cela ne change pas la source TIC choisie pour le prix courant. Lors d'une mise à jour, les paramètres déjà enregistrés sont conservés.
 
 ## 6. Continuité des mesures et limites connues
 
@@ -219,7 +245,7 @@ python3 -m unittest discover -s tests -v
 
 Ils vérifient les montants de la capture, conversions d'unités, valeurs invalides, bits STGE, quatre index indépendants, reprises après interruption, absence de double comptage, changement de prix, changement de compteur, prorata mensuel et changements d'heure. Des tests de logique de configuration utilisent des doubles minimaux de l'interface Home Assistant.
 
-Le dossier `tests_ha` vérifie également le formulaire des prix avec les véritables composants Home Assistant : construction des sélecteurs, sérialisation pour l'interface, transition depuis la correspondance des index et conservation des montants à cinq décimales dans la configuration et les options. Ces tests sont exécutés avec Home Assistant 2026.11.0 et 2026.12.0, sous Python 3.14 :
+Le dossier `tests_ha` vérifie également les formulaires avec les véritables composants Home Assistant, la lecture autorisée de l'historique horaire, les préférences Énergie et l'enregistrement automatique du module JavaScript. Ces tests sont exécutés avec Home Assistant 2026.11.0 et 2026.12.0, sous Python 3.14 :
 
 ```bash
 python -m pip install "homeassistant==2026.12.0"
@@ -228,7 +254,9 @@ python -m unittest discover -s tests_ha -v
 
 La version 0.2.1 corrige l'erreur « Unknown error occurred » provoquée par un pas de saisie numérique non accepté par Home Assistant lors de l'ouverture des prix.
 
-**Ces vérifications ne lancent pas de serveur Home Assistant et ne se connectent pas à un compteur réel.** La validation finale des entités et de leur correspondance reste à faire sur chaque installation.
+Le dossier `tests_js` vérifie la carte en JavaScript et fournit un scénario Chromium avec des données de démonstration pour les formats téléphone/ordinateur et les thèmes clair/sombre. Les contrôles sont exécutés dans GitHub Actions ; les captures y sont conservées comme pièces de vérification.
+
+**Ces vérifications ne se connectent pas à un compteur réel ni à votre instance Home Assistant.** La validation finale des entités et de leur correspondance reste à faire sur chaque installation.
 
 ## 8. Informations utiles pour terminer le raccordement
 

@@ -1,0 +1,15 @@
+# Ajouter cette carte en mode Manuel après mise à jour et redémarrage de HA.
+# Les équipements sont repris dans les paramètres du tableau de bord Énergie.
+type: custom:bsc-electricity-hourly-card
+title: Coût par heure et par équipement
+devices: energy
+
+# Pour sélectionner explicitement des capteurs cumulés d'énergie :
+# devices:
+#   - entity: sensor.exemple_frigo_energie
+#     name: Frigo
+#   - entity: sensor.exemple_pompe_energie
+#     name: Pompe
+#
+# Si plusieurs installations BSC sont configurées, la carte propose de choisir.
+# Pour enregistrer ce choix dans le YAML, ajouter entry_id: identifiant_entree.
