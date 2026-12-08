@@ -129,7 +129,7 @@ def _select_entry(hass: HomeAssistant, user: Any, entry_id: str | None):
     return *readable[0], None
 
 
-async def _native_devices(hass: HomeAssistant) -> tuple[list[dict[str, Any]], list[str]]:
+async def _native_devices(hass: HomeAssistant, *, limit=_MAX_DEVICES) -> tuple[list[dict[str, Any]], list[str]]:
     """Read the same electric equipment list as the native Energy dashboard."""
     if "energy" not in hass.config.components:
         return [], ["Ajoutez des équipements au tableau Énergie, ou renseignez leurs capteurs dans la carte."]
@@ -146,7 +146,7 @@ async def _native_devices(hass: HomeAssistant) -> tuple[list[dict[str, Any]], li
         }
         for device in manager.data.get("device_consumption", [])
     ]
-    if len(devices) > _MAX_DEVICES:
+    if limit is not None and len(devices) > limit:
         raise HourlyDataError(
             "too_many_devices", "Sélectionnez au maximum 30 équipements dans la configuration de la carte."
         )
@@ -278,12 +278,12 @@ def _history_with_neighbors(hass, entity_ids, numeric_ids, start, end, now):
     return raw
 
 
-async def _read_history(hass: HomeAssistant, entity_ids: list[str], start, end, numeric_ids=None, now=None):
+async def _read_history(hass: HomeAssistant, entity_ids: list[str], start, end, numeric_ids=None, now=None, *, include_live=True):
     """Use actual counter neighbors and raw state history, never hourly statistics."""
     numeric_ids = numeric_ids or []
     now = now or dt_util.utcnow()
     live = {}
-    for entity_id in numeric_ids:
+    for entity_id in numeric_ids if include_live else []:
         state = hass.states.get(entity_id)
         if state is None:
             continue

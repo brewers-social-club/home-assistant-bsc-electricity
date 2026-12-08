@@ -22,6 +22,38 @@ const fixtureScript = function () {
     { id: 'sensor.pump_energy', name: 'Pompe glycol', parent_id: 'sensor.cooling_energy' },
   ];
   const localISO = (utc) => new Date(utc + 3600000).toISOString().slice(0, 19) + '+01:00';
+  const observedAt = '2026-12-08T07:00:00Z';
+  const boundary = (day) => {
+    const offset = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Paris', timeZoneName: 'longOffset',
+    }).formatToParts(new Date(day + 'T00:06:00Z'))
+      .find((part) => part.type === 'timeZoneName').value.replace('GMT', '');
+    return day + 'T00:06:00' + offset;
+  };
+  const summarize = (buckets) => {
+    const valid = buckets.filter((bucket) => ['ok', 'partial'].includes(bucket.status));
+    const sum = (key) => valid.reduce((total, bucket) => total + (Number(bucket[key]) || 0), 0);
+    const coverage = {};
+    for (const key of ['expected_hours', 'completed_hours', 'counted_hours', 'missing_hours', 'pending_hours']) {
+      coverage[key] = buckets.reduce((total, bucket) => total + (bucket.coverage ? bucket.coverage[key] : 0), 0);
+    }
+    return {
+      total_cost: valid.length ? sum('total_cost') : null,
+      total_energy_kwh: valid.length ? sum('total_energy_kwh') : null,
+      unallocated_cost: valid.length ? sum('unallocated_cost') : null,
+      unallocated_energy_kwh: valid.length ? sum('unallocated_energy_kwh') : null,
+      breakdown_status: valid.some((bucket) => bucket.breakdown_status === 'inconsistent') ? 'inconsistent' : 'ok',
+      coverage, in_progress: buckets.some((bucket) => bucket.in_progress),
+      devices: devices.map((device) => {
+        const rows = valid.flatMap((bucket) => bucket.devices.filter((row) => row.id === device.id));
+        return {
+          ...device, status: coverage.missing_hours ? 'partial' : 'ok', coverage,
+          cost: rows.length ? rows.reduce((total, row) => total + row.cost, 0) : null,
+          energy_kwh: rows.length ? rows.reduce((total, row) => total + row.energy_kwh, 0) : null,
+        };
+      }),
+    };
+  };
   const makeDay = (day) => {
     const midnight = Date.parse(day + 'T00:06:00+01:00');
     const hours = [];
@@ -59,14 +91,73 @@ const fixtureScript = function () {
         hour.unallocated_energy_kwh = -energy * 0.15;
         hour.issues.push('Les équipements dépassent le total général ; l’écart de mesure est conservé.');
       }
+      hour.coverage = {
+        expected_hours: 1, completed_hours: 1, counted_hours: hour.status === 'ok' ? 1 : 0,
+        missing_hours: hour.status === 'ok' ? 0 : 1, pending_hours: 0,
+      };
       hours.push(hour);
     }
     return {
       schema_version: 1, entry_id: 'demo', title: 'Local de démonstration',
       date: day, time_zone: 'Europe/Paris', offset_minutes: 6,
       allocation_method: 'dominant_overlap', tariff_source: 'configured_calendar',
-      generated_at: '2026-12-10T00:00:00Z', tracking_status: { ready: true, period: 'HPH' },
-      devices, hours, summary: {}, warnings: [],
+      generated_at: observedAt, tracking_status: { ready: true, period: 'HPH' },
+      aggregation: 'hour', devices, buckets: hours, summary: summarize(hours), warnings: [],
+    };
+  };
+  const makeGrouped = (day, aggregation) => {
+    const year = Number(day.slice(0, 4));
+    const month = Number(day.slice(5, 7));
+    const count = aggregation === 'month' ? 12 : new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const buckets = [];
+    for (let index = 0; index < count; index += 1) {
+      const startDate = new Date(Date.UTC(year, aggregation === 'month' ? index : month - 1,
+        aggregation === 'month' ? 1 : index + 1, 12));
+      const endDate = new Date(startDate);
+      if (aggregation === 'month') endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+      else endDate.setUTCDate(endDate.getUTCDate() + 1);
+      const start = boundary(startDate.toISOString().slice(0, 10));
+      const end = boundary(endDate.toISOString().slice(0, 10));
+      const expected = (Date.parse(end) - Date.parse(start)) / 3600000;
+      const completed = Math.min(expected, Math.max(0, Math.floor(
+        (Date.parse(observedAt) - Date.parse(start)) / 3600000,
+      )));
+      const future = Date.parse(start) > Date.parse(observedAt);
+      const inProgress = !future && completed < expected;
+      const missing = !future && index === 2;
+      const status = future ? 'future' : missing ? 'missing_data' : inProgress ? 'partial' : 'ok';
+      const counted = missing ? 0 : Math.max(0, completed - (inProgress ? 1 : 0));
+      const coverage = {
+        expected_hours: expected, completed_hours: completed, counted_hours: counted,
+        missing_hours: completed - counted, pending_hours: expected - completed,
+      };
+      const cost = ['ok', 'partial'].includes(status) ? (aggregation === 'month' ? 24 : 2.4) * (index + 1) : null;
+      const energy = cost === null ? null : cost * 4;
+      const shares = [0.25, 0.14, 0.35, 0.06, 0.05];
+      buckets.push({
+        start, end, status, in_progress: inProgress, coverage, period: null, unit_price: null,
+        total_cost: cost, total_energy_kwh: energy,
+        devices: devices.map((device, deviceIndex) => ({
+          ...device, status: cost === null ? 'missing_data' : inProgress ? 'partial' : 'ok', coverage,
+          cost: cost === null ? null : cost * shares[deviceIndex],
+          energy_kwh: energy === null ? null : energy * shares[deviceIndex],
+        })),
+        unallocated_cost: cost === null ? null : cost * 0.15,
+        unallocated_energy_kwh: energy === null ? null : energy * 0.15,
+        breakdown_status: 'ok', issues: [],
+        tariff_totals: cost === null ? {} : {
+          HCH: { cost: cost * 0.3, energy_kwh: energy * 0.3, counted_hours: counted / 3 },
+          HPH: { cost: cost * 0.7, energy_kwh: energy * 0.7, counted_hours: counted * 2 / 3 },
+        },
+      });
+    }
+    return {
+      schema_version: 1, entry_id: 'demo', title: 'Local de démonstration',
+      date: day, time_zone: 'Europe/Paris', offset_minutes: 6, aggregation,
+      allocation_method: 'dominant_overlap', tariff_source: 'configured_calendar',
+      generated_at: observedAt, tracking_status: { ready: true, period: 'HPH' },
+      devices, buckets, summary: summarize(buckets), warnings: [],
+      archive: { backfill_pending: aggregation === 'day', pending_days: 2 },
     };
   };
   window.fixtureMode = 'normal';
@@ -85,9 +176,12 @@ const fixtureScript = function () {
         return { schema_version: 1, selection_required: true,
           entries: [{ entry_id: 'local-1', name: 'Premier local' }, { entry_id: 'local-2', name: 'Deuxième local' }] };
       }
-      const result = makeDay(command.date);
+      if (command.type !== 'bsc_teleinfo_cost/periods') throw new Error('Unexpected WebSocket command');
+      const result = command.aggregation === 'hour'
+        ? makeDay(command.date) : makeGrouped(command.date, command.aggregation);
       if (window.fixtureMode === 'empty') {
-        result.hours = [];
+        result.buckets = [];
+        result.summary = summarize([]);
         result.devices = [];
       }
       if (command.entry_id === 'local-2') result.title = 'Deuxième local';
@@ -191,8 +285,65 @@ try {
     ).length), 1);
     await page.screenshot({ path: path.join(output, name + '.png'), fullPage: true });
     report.push({ name, metrics });
+    const card = page.locator('bsc-electricity-hourly-card');
+    await card.locator('[data-view="day"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.aggregation === 'day' && !window.fixtureCard._loading);
+    assert.equal(await card.locator('[data-action="date"]').getAttribute('type'), 'month');
+    assert.equal(await card.locator('[data-bucket]').count(), 31);
+    assert.equal(await card.locator('.tariff-band').count(), 0);
+    assert.equal(await card.locator('.hc-swatch,.hp-swatch,.tariff-chip').count(), 0);
+    assert.ok(await card.locator('.partial-outline').count() > 0);
+    assert.ok(await card.locator('.future-mark').count() > 0);
+    await card.locator('[data-bucket="7"]').click();
+    assert.match(await card.locator('.detail').textContent(), /En cours.*Total partiel/s);
+    assert.match(await card.locator('.archive-status').textContent(), /Préparation de l’historique/);
+    await card.locator('.range-equipment>summary').click();
+    assert.match(await card.locator('.range-equipment table').textContent(), /Groupe froid/);
+    const expectedDayDevice = await page.evaluate(() => window.fixtureCard._data.summary.devices[0].cost);
+    const expectedDayText = new Intl.NumberFormat('fr-FR', {
+      style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 4,
+    }).format(expectedDayDevice);
+    assert.ok((await card.locator('.range-equipment table').textContent()).includes(expectedDayText));
+    await card.locator('.range-equipment>summary').click();
+    await page.screenshot({ path: path.join(output, name + '-daily.png'), fullPage: true });
+    await card.locator('[data-bucket="8"]').click();
+    assert.match(await card.locator('.detail').textContent(), /À venir.*Aucun montant/s);
+    await card.locator('[data-bucket="2"]').click();
+    assert.match(await card.locator('.detail').textContent(), /Relevés manquants/);
+    await card.locator('[data-action="previous"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.date.startsWith('2026-11')
+      && window.fixtureCard._data.aggregation === 'day' && !window.fixtureCard._loading);
+    await card.locator('[data-action="next"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.date.startsWith('2026-12')
+      && window.fixtureCard._data.aggregation === 'day' && !window.fixtureCard._loading);
+    await card.locator('[data-view="month"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.aggregation === 'month' && !window.fixtureCard._loading);
+    assert.equal(await card.locator('[data-action="date"]').getAttribute('type'), 'number');
+    assert.equal(await card.locator('[data-bucket]').count(), 12);
+    assert.equal(await card.locator('.tariff-band').count(), 0);
+    assert.equal(await card.locator('.hc-swatch,.hp-swatch,.tariff-chip').count(), 0);
+    await card.locator('[data-bucket="11"]').click();
+    assert.match(await card.locator('.detail').textContent(), /décembre 2026.*En cours.*Total partiel/s);
+    assert.equal(await card.locator('.tariff-breakdown').count(), 1);
+    await card.locator('.range-equipment>summary').click();
+    assert.match(await card.locator('.range-equipment table').textContent(), /Total connu/);
+    await card.locator('.range-equipment>summary').click();
+    await page.screenshot({ path: path.join(output, name + '-monthly.png'), fullPage: true });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    const viewRequests = await page.evaluate(() => window.fixtureCalls.map(
+      (call) => [call.type, call.aggregation, call.date],
+    ));
+    assert.ok(viewRequests.some(([type, aggregation]) => type === 'bsc_teleinfo_cost/periods' && aggregation === 'day'));
+    assert.ok(viewRequests.some(([type, aggregation]) => type === 'bsc_teleinfo_cost/periods' && aggregation === 'month'));
+    await card.locator('[data-action="previous"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.date.startsWith('2025')
+      && window.fixtureCard._data.aggregation === 'month' && !window.fixtureCard._loading);
+    await card.locator('[data-action="next"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.date.startsWith('2026')
+      && window.fixtureCard._data.aggregation === 'month' && !window.fixtureCard._loading);
+    await card.locator('[data-view="hour"]').click();
+    await page.waitForFunction(() => window.fixtureCard._data.aggregation === 'hour' && !window.fixtureCard._loading);
     if (name === 'mobile-light') {
-      const card = page.locator('bsc-electricity-hourly-card');
       await card.locator('[data-hour="1"]').focus();
       await page.keyboard.press('ArrowRight');
       assert.match(await card.locator('.detail').textContent(), /Relevés manquants/);
@@ -226,7 +377,11 @@ try {
   }
   assert.deepEqual(failures, []);
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', report, failures }, null, 2));
-  console.log(JSON.stringify({ status: 'passed', screenshots: report.map((item) => item.name + '.png'), checks: report, failures }));
+  console.log(JSON.stringify({
+    status: 'passed',
+    screenshots: report.flatMap((item) => ['', '-daily', '-monthly'].map((suffix) => item.name + suffix + '.png')),
+    checks: report, failures,
+  }));
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

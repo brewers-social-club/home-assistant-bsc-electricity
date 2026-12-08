@@ -1,8 +1,11 @@
 # Ajouter cette carte en mode Manuel après mise à jour et redémarrage de HA.
 # Les équipements sont repris dans les paramètres du tableau de bord Énergie.
 type: custom:bsc-electricity-hourly-card
-title: Coût par heure et par équipement
+title: Coût de l'électricité
 devices: energy
+
+# Vue initiale facultative : hourly (par défaut), daily ou monthly.
+# view: daily
 
 # Pour sélectionner explicitement des capteurs cumulés d'énergie :
 # devices:

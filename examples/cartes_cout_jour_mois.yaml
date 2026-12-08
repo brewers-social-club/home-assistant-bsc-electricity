@@ -1,0 +1,12 @@
+# Copier cette pile dans une carte manuelle pour voir les deux graphiques.
+# Les boutons Heures / Jours / Mois restent disponibles dans chaque carte.
+type: vertical-stack
+cards:
+  - type: custom:bsc-electricity-hourly-card
+    title: Coût par jour et par équipement
+    view: daily
+    devices: energy
+  - type: custom:bsc-electricity-hourly-card
+    title: Coût par mois et par équipement
+    view: monthly
+    devices: energy

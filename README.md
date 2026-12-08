@@ -9,7 +9,7 @@ Local electricity cost tracking for French four-period distributor tariffs. Conf
 [![Ouvrir dans le Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=brewers-social-club&repository=home-assistant-bsc-electricity&category=integration)
 [![Configurer dans Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bsc_teleinfo_cost)
 
-**Version : 0.3.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
+**Version : 0.4.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
 
 Le module calcule les dépenses à partir des différences entre index, conserve les montants acquis lors d'un changement de prix et suit les frais fixes séparément. Les tarifs préremplis sont **un exemple de contrat**, pas un tarif universel : adaptez toutes les composantes à votre propre facture. Le module utilise les capteurs déjà présents dans Home Assistant ; il n'accède pas au port série et ne demande aucune clé API.
 
@@ -191,7 +191,7 @@ Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) 
 
 - période et prix courant ;
 - coût horaire moyen ;
-- graphique horaire en euros, détail par équipement et couleur HP/HC ;
+- graphique en euros par heure, jour ou mois, avec détail par équipement ;
 - dépenses de consommation du jour et du mois ;
 - dépense totale du mois avec abonnement ;
 - tableau des quatre tarifs ;
@@ -199,17 +199,31 @@ Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) 
 
 Copier son contenu dans une carte manuelle. Adapter les identifiants si Home Assistant les a renommés. Les statistiques jour/mois proviennent des capteurs cumulatifs, avec le type `change` : [documentation de la carte Statistic](https://www.home-assistant.io/dashboards/statistic/).
 
-### Vue du coût horaire et des équipements — depuis 0.3.0
+### Coût par heure, par jour, par mois et par équipement — depuis 0.4.0
 
 Après la mise à jour, redémarrer Home Assistant puis rouvrir le tableau de bord. Pour ajouter uniquement le graphique, coller cette configuration dans une carte manuelle :
 
 ```yaml
 type: custom:bsc-electricity-hourly-card
-title: Coût par heure et par équipement
+title: Coût de l'électricité
 devices: energy
 ```
 
 Les équipements sont repris automatiquement dans les paramètres **Énergie → Appareils individuels**. Chaque équipement doit disposer d'un index d'énergie cumulée en Wh/kWh/MWh enregistré par Recorder. Une mesure de puissance seule ou une statistique externe sans historique brut ne suffit pas. Pour une sélection explicite, voir [`examples/carte_cout_horaire.yaml`](examples/carte_cout_horaire.yaml).
+
+Les boutons **Heures / Jours / Mois** changent la granularité de la même carte :
+
+| Vue | Période consultée | Chaque barre représente |
+|---|---|---|
+| Heures | Une journée choisie | Une heure terminée de XX:06 à l'heure suivante à :06 |
+| Jours | Un mois choisi | Une journée de 00:06 à 00:06 le lendemain |
+| Mois | Une année choisie | Un mois, du premier jour à 00:06 au premier jour suivant à 00:06 |
+
+Chaque vue comporte un récapitulatif des **équipements sur la période**, en kWh et en euros, ainsi que le détail de chaque barre. Les totaux journaliers et mensuels additionnent les coûts déjà calculés aux tarifs historiques ; le tarif actuel n'est pas appliqué rétroactivement. Ils correspondent à la consommation TTC, **hors abonnement**.
+
+La vue initiale reste **Heures**, afin de conserver les cartes existantes. Pour ouvrir directement la vue journalière ou mensuelle, ajouter respectivement `view: daily` ou `view: monthly`. Le [fichier d'exemples](examples/cartes_cout_jour_mois.yaml) fournit deux cartes prêtes à copier. Les boutons restent disponibles dans chaque carte.
+
+Une journée ou un mois en cours affiche uniquement les heures terminées disponibles, sans extrapoler la fin de période. Une période avec des lacunes affiche un **total partiel** et sa couverture. Une absence de données reste distincte d'une consommation nulle. La couleur HC/HP et le prix unique concernent seulement les barres horaires ; une journée ou un mois additionne plusieurs tarifs.
 
 - **Une barre par heure terminée, de XX:06 à l'heure suivante à :06**, en Europe/Paris. La journée du graphique va de 00:06 à 00:06 le lendemain. Les jours de changement d'heure comportent 23 ou 25 heures réelles ; les détails distinguent les deux occurrences de l'heure répétée.
 - **Vert : heures creuses ; orange : heures pleines.** La bande tarifaire est séparée des couleurs des équipements. Toucher une barre affiche l'intervalle, le tarif historique, les kWh et les euros par équipement.
@@ -217,9 +231,19 @@ Les équipements sont repris automatiquement dans les paramètres **Énergie →
 - **Coût général :** les différences du coût cumulé Linky sont conservées et réparties selon cette règle, sans modifier la comptabilité existante. **Équipements :** l'énergie affectée à l'heure est multipliée par son prix historique. Les frais fixes ne sont pas inclus dans le graphique.
 - **Tarif de chaque heure :** le calendrier distributeur configuré fixe la période ; le prix provient de l'historique du capteur BSC correspondant à cette période. Un retard de publication du STGE ne décale ainsi pas les horaires contractuels. Une heure traversant un changement de saison ou de prix reste une lacune : elle n'a pas un tarif unique.
 - Les équipements imbriqués ne sont pas comptés deux fois : la part propre d'un parent est séparée de ses enfants. Le solde est nommé **Non attribué**. Si les appareils dépassent le total général, le détail montre l'écart ; aucune mise à l'échelle ne le dissimule.
-- Seuls les relevés bruts disponibles sont utilisés. Les heures incomplètes, resets et données indisponibles ne deviennent pas des zéros ; les prix actuels ne remplacent pas des prix historiques manquants. La durée d'historique dépend de la rétention Recorder. L'affectation temporelle est une convention de répartition, pas une mesure physique supplémentaire à la seconde exacte.
+- Le calcul initial utilise les relevés bruts disponibles. Les heures incomplètes, resets et données indisponibles ne deviennent pas des zéros ; les prix actuels ne remplacent pas des prix historiques manquants. L'affectation temporelle est une convention de répartition, pas une mesure physique supplémentaire à la seconde exacte.
 
-Les horaires actuellement configurés servent aussi à classer les jours consultés : les anciens calendriers distributeur ne sont pas archivés automatiquement. Le total monétaire Linky enregistré reste conservé.
+### Conservation des jours et des mois
+
+Depuis 0.4.0, l'intégration conserve une **archive locale des résultats horaires**, indépendamment de l'ouverture du tableau de bord. Cette archive survit aux redémarrages et à la purge des relevés détaillés de Recorder ; elle sert aux trois vues de la carte. Les valeurs par équipement sont conservées avant déduction des sous-compteurs, puis la hiérarchie choisie est appliquée à la consultation.
+
+Au premier démarrage, un rattrapage traite progressivement les journées pour lesquelles l'historique détaillé existe encore, dans les limites du suivi BSC. Le graphique signale ce rattrapage. Un équipement ajouté plus tard peut être reconstitué uniquement sur l'historique encore disponible. Les anciennes périodes sans relevés ni archive restent manquantes : les statistiques horaires à heure pile ne sont pas transformées en mesures à :06.
+
+La collecte en arrière-plan se déclenche toutes les 15 minutes ; une carte ouverte peut demander l'actualisation de la journée courante une fois par minute. Les dernières 48 heures peuvent se compléter à l'arrivée de nouvelles observations. Une lecture tardive après une longue période sans relevés déclenche aussi un rattrapage borné des journées concernées.
+
+Le rattrapage initial est limité à la rétention Recorder et à 366 jours, sans remonter avant le début du suivi BSC. L'archive déjà constituée n'a pas d'expiration automatique. Une installation suit au maximum 60 identités de capteurs ; chaque carte peut sélectionner au maximum 30 équipements. Les sources du tableau Énergie et les sélections manuelles s'ajoutent à cet ensemble, sans effacer les autres.
+
+Les prix et périodes déjà archivés sont conservés. Le calendrier actuellement configuré sert au calcul initial des heures encore absentes de l'archive ; il ne restitue pas un ancien calendrier qui n'a jamais été enregistré. Le total monétaire Linky reste indépendant de ces vues.
 
 Pour vérifier ou modifier les horaires, ouvrir **Configurer/Options** de BSC et avancer jusqu'au calendrier distributeur. Cela ne change pas la source TIC choisie pour le prix courant. Lors d'une mise à jour, les paramètres déjà enregistrés sont conservés.
 

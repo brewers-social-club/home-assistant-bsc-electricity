@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — 2026-12-08
+
+Coûts par jour et par mois, avec le détail des équipements dans la même carte.
+
+- Boutons **Heures / Jours / Mois**, navigation par journée, mois ou année et récapitulatif des équipements sur la période.
+- Option `view: daily` ou `view: monthly` pour choisir la vue initiale ; les configurations existantes restent valides.
+- Addition des coûts horaires historiques, sans revalorisation au tarif actuel ; journées de 00:06 à 00:06 et changements d'heure pris en compte.
+- Totaux en cours ou partiels explicitement signalés ; données absentes distinctes de zéro, couverture par équipement et écarts de mesure conservés.
+- Archive locale des heures, collecte automatique et rattrapage de l'historique détaillé disponible ; conservation indépendante de la purge Recorder.
+- Sources archivées avant calcul de la hiérarchie, filtrage des droits à chaque lecture et sélection manuelle indépendante du tableau Énergie.
+- La comptabilité cumulée et l'abonnement restent séparés de l'archive des graphiques.
+
 ## 0.3.0 — 2026-12-08
 
 Vue horaire des coûts et des équipements, intégrée au même dépôt.

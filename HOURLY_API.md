@@ -1,4 +1,49 @@
-# Hourly view contract
+# Cost views and archive contract
+
+## Hours, days and months — version 0.4.0
+
+The bundled card now uses `bsc_teleinfo_cost/periods`. The legacy `/hourly` command described below remains available.
+
+```json
+{
+  "type": "bsc_teleinfo_cost/periods",
+  "aggregation": "day",
+  "date": "2026-12-08",
+  "devices": "energy"
+}
+```
+
+`aggregation` is `hour`, `day` or `month`. The selected range is respectively the date's day, month or year. Entry and device selection follow the legacy command. The new response exposes `buckets` and `summary.devices`, with historical euro/kWh totals, rather than recomputing previous consumption at today's price. Each bucket and the summary carry `coverage`:
+
+```json
+{
+  "expected_hours": 24,
+  "completed_hours": 16,
+  "counted_hours": 15,
+  "missing_hours": 1,
+  "pending_hours": 8
+}
+```
+
+`in_progress` distinguishes the current day/month from a completed one. Grouped buckets may be `ok`, `partial`, `missing_data` or `future`; a partial numeric total means the known sum of completed hours, never an extrapolation. No counted hours means null totals. Each equipment has its own coverage on the same globally valid hour basis. Daily and monthly buckets have no single `period` or `unit_price`: they sum mixed tariff hours. Signed discrepancies and any underlying inconsistency remain visible even if values cancel over a larger range.
+
+Tariff days remain 00:06 to the next 00:06 in Europe/Paris. Months and years are built from those days; elapsed-hour counts handle DST. A range equipment summary uses the same hierarchy and eligible hours as its bars.
+
+### Persistent hourly archive
+
+A separate archive manager runs after the sensor platforms load. It collects inclusive equipment values with raw Recorder observations and historical prices, then stores results in per-entry monthly storage files. It never mutates the accumulated billing ledger. The native Energy sources and authorized manual sources join a bounded tracked-source union; one card's selection cannot overwrite another card's measurements.
+
+The initial catch-up is bounded by Recorder's retention, the ledger tracking start, and at most 366 days. Catch-up is incremental; `archive.backfill_pending` reports that more available history is being processed. Period queries read archived months and do not launch an unbounded year of Recorder queries. Sources added later can only backfill retained raw history. Collected results have no automatic expiry.
+
+Historical source identity, tariff and unit price are retained. Recent observations can finish or refine pending hours without repricing them; preserved observation timestamps prevent omitted unchanged Recorder events from manufacturing new allocation boundaries. Sensor replacement and rename must not combine different meters.
+
+The archive stores values before hierarchy subtraction. Every query checks current source permissions, filters equipment and inaccessible parent references, projects the requested hierarchy and only then aggregates. An archived source becoming temporarily unavailable does not erase its older data. Storage startup failure leaves ordinary cost accounting active and makes the archive-backed command return `archive_unavailable`.
+
+`periods.project_hours(hours, devices)` projects inclusive rows to the requested exclusive contributions. `periods.aggregate_hours(aggregation, date, now, hours, devices)` groups those projected rows and calculates coverage/totals without repricing. Duplicate timestamps cannot be counted twice.
+
+The existing custom-element name and YAML remain valid. Optional `view: hourly`, `view: daily` or `view: monthly` chooses the initial tab; the default remains hourly.
+
+## Legacy hourly view
 
 The hourly view reads raw Recorder history. It never mutates the accounting ledger or reconstructs offset hours from hourly statistics. Display timezone is `Europe/Paris`; windows start at minute 06 and last 3,600 elapsed seconds. Only windows whose end has elapsed are returned. The configured distributor calendar must keep one period throughout the window; its historical per-period unit price must remain valid and constant. The live TIC period remains independent.
 

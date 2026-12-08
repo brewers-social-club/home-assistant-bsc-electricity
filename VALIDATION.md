@@ -1,5 +1,17 @@
 # Validation — 8 décembre 2026
 
+## Version 0.4.0
+
+- **140 tests Python isolés réussis**, dont 26 tests de projection des équipements et de regroupement par jour/mois : tarifs historiques, montants signés, heures manquantes, périodes en cours/futures, dédoublonnage, hiérarchie, années bissextiles et jours de 23/25 heures.
+- **50 tests réussis avec Home Assistant 2026.12.0**, sous Python 3.14.10, dont les nouveaux tests de sauvegarde/reprise des archives, conservation des prix, identités de sources, droits de lecture et nettoyage des tâches. Les entrées/sorties Recorder et stockage sont isolées avec des doubles de test.
+- Le rattrapage après une absence de relevé de sept jours est vérifié : les jours concernés sont reprogrammés une fois ; une observation inchangée ne relance pas toute la période.
+- Une erreur de démarrage de l'archive n'arrête pas le suivi des coûts existant. Les tests vérifient également l'arrêt des tâches lors d'une erreur de sauvegarde.
+- **14 tests JavaScript réussis** : navigation heure/jour/mois, vues initiales YAML, totaux par équipement, périodes partielles, écarts signés et protection contre les réponses tardives d'une autre vue.
+- JSON, exemples YAML, cohérence de la version, compilation Python et syntaxe JavaScript vérifiés.
+- Le scénario navigateur vérifie les trois vues sur téléphone/ordinateur et dans les thèmes clair/sombre ; il produit les captures dans GitHub Actions. La matrice Home Assistant vérifie aussi la version minimale 2026.11.0.
+
+Les tests de stockage vérifient les structures persistées et leur reprise à travers un stockage de test en mémoire ; ils ne simulent pas une panne physique de disque. Aucun test ne se connecte au compteur réel ni à l'instance Home Assistant de l'utilisateur.
+
 ## Version 0.3.0
 
 - 114 tests Python isolés réussis : moteur de comptabilité, configuration, coordinateur, calendrier et 30 tests du calcul horaire.

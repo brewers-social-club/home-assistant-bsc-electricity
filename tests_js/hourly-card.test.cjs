@@ -108,7 +108,7 @@ test('labels are escaped and repeated DST hours retain their distinct offsets', 
   assert.notEqual(env.evaluate('bscOffset(input)', first), env.evaluate('bscOffset(input)', second));
 });
 
-test('request uses Energy devices and sends no obsolete precision-mode option', async () => {
+test('request uses unified hourly view with Energy devices and no obsolete precision mode', async () => {
   const env = environment();
   const card = new env.Card();
   card._render = () => {};
@@ -124,8 +124,128 @@ test('request uses Energy devices and sends no obsolete precision-mode option', 
   };
   await card._load(true);
   assert.deepEqual(JSON.parse(JSON.stringify(command)), {
-    type: 'bsc_teleinfo_cost/hourly', date: '2026-12-07', devices: 'energy', entry_id: 'entry',
+    type: 'bsc_teleinfo_cost/periods', aggregation: 'hour',
+    date: '2026-12-07', devices: 'energy', entry_id: 'entry',
   });
+});
+
+test('calendar navigation clamps month and year boundaries and keeps the anchor valid', () => {
+  const env = environment();
+  assert.equal(env.evaluate("bscShiftPeriod('2026-01-31', 1, 'day')"), '2026-02-28');
+  assert.equal(env.evaluate("bscShiftPeriod('2024-02-29', 1, 'month')"), '2025-02-28');
+  assert.equal(env.evaluate("bscShiftPeriod('2026-12-08', 1, 'day')"), '2027-01-08');
+  assert.equal(env.evaluate("bscScopeKey('2026-12-08', 'day')"), '2026-12');
+  assert.equal(env.evaluate("bscScopeKey('2026-12-08', 'month')"), '2026');
+});
+
+test('daily and monthly YAML views are optional and validated', () => {
+  const env = environment();
+  const card = new env.Card();
+  card._render = () => {};
+  card.setConfig({ view: 'daily' });
+  assert.equal(card._aggregation, 'day');
+  card.setConfig({ view: 'monthly' });
+  assert.equal(card._aggregation, 'month');
+  card.setConfig({});
+  assert.equal(card._aggregation, 'hour');
+  assert.throws(() => card.setConfig({ view: 'weekly' }), /view/);
+});
+
+test('grouped partial values remain known subtotals and future values never become zero', () => {
+  const env = environment();
+  const partial = hour({
+    end: '2026-12-08T00:06:00+01:00',
+    status: 'partial', in_progress: true,
+    coverage: { expected_hours: 24, completed_hours: 16, counted_hours: 15, missing_hours: 1, pending_hours: 8 },
+    devices: [{ id: 'sensor.fridge', status: 'partial', cost: 0.1 }],
+  });
+  const future = hour({
+    start: '2026-12-09T00:06:00+01:00',
+    end: '2026-12-10T00:06:00+01:00',
+    status: 'future', total_cost: null, devices: [], unallocated_cost: null,
+  });
+  assert.equal(env.evaluate('bscUsable(input)', partial), true);
+  assert.equal(env.evaluate('bscUsable(input)', future), false);
+  assert.deepEqual(env.evaluate('bscSegments(input)', partial).map((item) => item.cost), [0.1, 0.2]);
+  assert.equal(env.evaluate("bscDisplayBuckets(input, 'day').length", { buckets: [partial, future] }), 2);
+  assert.equal(env.evaluate('bscDefaultIndex(input)', [partial, future]), 0);
+  assert.match(env.evaluate('bscCoverageText(input)', partial), /15 h valorisées.*16 h terminées.*1 h sans données/);
+});
+
+test('grouped chart and detail do not assign one HP or HC tariff to mixed daily costs', () => {
+  const env = environment();
+  const card = new env.Card();
+  card._aggregation = 'day';
+  const bucket = hour({
+    end: '2026-12-08T00:06:00+01:00',
+    period: null, unit_price: null,
+    devices: [{ id: 'sensor.fridge', name: 'Fridge', status: 'ok', cost: 0.1, energy_kwh: 0.5 }],
+  });
+  const chart = card._chartMarkup([bucket]);
+  const detail = card._detailMarkup(bucket, { devices: [] });
+  assert.equal(chart.includes('class="tariff-band"'), false);
+  assert.equal(detail.includes('class="tariff-chip'), false);
+  assert.equal(detail.includes('€/kWh'), false);
+  assert.match(detail, /7 décembre 2026/);
+});
+
+test('equipment range totals use backend summary values and retain partial coverage', () => {
+  const env = environment();
+  const card = new env.Card();
+  card._date = '2026-12-07';
+  card._aggregation = 'month';
+  const html = card._summaryMarkup({
+    devices: [{ id: 'sensor.fridge', name: 'Fridge' }],
+    summary: {
+      total_cost: 99, total_energy_kwh: 400, in_progress: true,
+      devices: [{
+        id: 'sensor.fridge', name: 'Fridge', status: 'partial', energy_kwh: 180, cost: 42,
+        coverage: { counted_hours: 20, completed_hours: 24, missing_hours: 4 },
+      }],
+      coverage: { counted_hours: 24, completed_hours: 24, missing_hours: 0, pending_hours: 1 },
+    },
+  });
+  assert.match(html, /Équipements sur la période/);
+  assert.match(html, /42,00/);
+  assert.match(html, /99,00/);
+  assert.match(html, /Partiel.*20 h valorisées.*4 h sans données/);
+});
+
+test('inconsistent range totals expose the signed remainder and possible cancellation', () => {
+  const env = environment();
+  const card = new env.Card();
+  card._date = '2026-12-07';
+  card._aggregation = 'day';
+  const html = card._summaryMarkup({
+    summary: {
+      total_cost: 10, total_energy_kwh: 40, devices: [],
+      breakdown_status: 'inconsistent', unallocated_cost: -1.25, unallocated_energy_kwh: -5,
+    },
+  });
+  assert.match(html, /Écart non attribué sur la période/);
+  assert.match(html, /-1,25/);
+  assert.match(html, /-5,000/);
+  assert.match(html, /même s’ils se compensent/);
+});
+
+test('a late hourly response cannot overwrite the monthly view for the same date', async () => {
+  const env = environment();
+  const card = new env.Card();
+  card._render = () => {};
+  card._config = { devices: 'energy' };
+  card._date = '2026-12-07';
+  const pending = [];
+  card._hass = { callWS: (command) => new Promise((resolve) => pending.push({ command, resolve })) };
+  const first = card._load(true);
+  card._aggregation = 'month';
+  card._invalidate();
+  pending[0].resolve({ aggregation: 'hour', date: card._date, generated_at: '2026-12-08T00:00:00Z', buckets: [] });
+  await first;
+  assert.equal(card._data, null);
+  assert.equal(pending[1].command.aggregation, 'month');
+  pending[1].resolve({ aggregation: 'month', date: card._date, buckets: [] });
+  await new Promise(setImmediate);
+  assert.equal(card._data.aggregation, 'month');
 });
 
 test('a late response from the previous day cannot replace the selected day', async () => {

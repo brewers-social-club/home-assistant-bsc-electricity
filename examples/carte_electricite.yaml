@@ -1,5 +1,5 @@
 # Carte complète : coller dans « Ajouter une carte → Manuel ».
-# Depuis 0.3.0, la vue horaire est chargée automatiquement par l'intégration.
+# Depuis 0.4.0, la carte affiche les heures, jours et mois avec les équipements.
 # Adapter les identifiants si Home Assistant a ajouté un suffixe.
 type: vertical-stack
 cards:
@@ -9,7 +9,7 @@ cards:
       Prix du contrat et dépenses suivies depuis l'installation.
       Les montants TTC sont estimés avec les taxes configurées.
   - type: custom:bsc-electricity-hourly-card
-    title: Coût par heure et par équipement
+    title: Coût de l'électricité
     devices: energy
   - type: entities
     show_header_toggle: false
