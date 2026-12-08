@@ -9,7 +9,7 @@ Local electricity cost tracking for French four-period distributor tariffs. Conf
 [![Ouvrir dans le Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=brewers-social-club&repository=home-assistant-bsc-electricity&category=integration)
 [![Configurer dans Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bsc_teleinfo_cost)
 
-**Version : 0.2.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
+**Version : 0.2.1 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
 
 Le module calcule les dépenses à partir des différences entre index, conserve les montants acquis lors d'un changement de prix et suit les frais fixes séparément. Les tarifs préremplis sont **un exemple de contrat**, pas un tarif universel : adaptez toutes les composantes à votre propre facture. Le module utilise les capteurs déjà présents dans Home Assistant ; il n'accède pas au port série et ne demande aucune clé API.
 
@@ -219,7 +219,16 @@ python3 -m unittest discover -s tests -v
 
 Ils vérifient les montants de la capture, conversions d'unités, valeurs invalides, bits STGE, quatre index indépendants, reprises après interruption, absence de double comptage, changement de prix, changement de compteur, prorata mensuel et changements d'heure. Des tests de logique de configuration utilisent des doubles minimaux de l'interface Home Assistant.
 
-**Cette version initiale a été contrôlée par ces tests et par vérification de syntaxe ; elle n'a pas été exécutée dans votre instance Home Assistant.** La validation finale des entités et de leur correspondance reste à faire sur le compteur du local.
+Le dossier `tests_ha` vérifie également le formulaire des prix avec les véritables composants Home Assistant : construction des sélecteurs, sérialisation pour l'interface, transition depuis la correspondance des index et conservation des montants à cinq décimales dans la configuration et les options. Ces tests sont exécutés avec Home Assistant 2026.11.0 et 2026.12.0, sous Python 3.14 :
+
+```bash
+python -m pip install "homeassistant==2026.12.0"
+python -m unittest discover -s tests_ha -v
+```
+
+La version 0.2.1 corrige l'erreur « Unknown error occurred » provoquée par un pas de saisie numérique non accepté par Home Assistant lors de l'ouverture des prix.
+
+**Ces vérifications ne lancent pas de serveur Home Assistant et ne se connectent pas à un compteur réel.** La validation finale des entités et de leur correspondance reste à faire sur chaque installation.
 
 ## 8. Informations utiles pour terminer le raccordement
 

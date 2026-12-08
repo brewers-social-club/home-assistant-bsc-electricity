@@ -106,7 +106,9 @@ def _rates_schema() -> vol.Schema:
     for key, default in RATE_DEFAULTS.items():
         config: dict[str, Any] = {
             "min": 0,
-            "step": 0.00001,
+            # HA rejects numeric steps below 0.001. Allow arbitrary precision
+            # so contract prices keep all five decimals without rounding.
+            "step": "any",
             "mode": selector.NumberSelectorMode.BOX,
             "unit_of_measurement": "EUR/kWh",
         }

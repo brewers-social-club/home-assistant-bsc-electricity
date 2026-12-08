@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 — 2026-12-08
+
+Correction de l'erreur « Unknown error occurred » lors de l'ouverture du formulaire des prix, notamment après la validation de la correspondance des quatre index.
+
+- Les champs en €/kWh acceptent une précision libre : Home Assistant refuse les pas numériques inférieurs à 0,001, alors que les prix du contrat utilisent cinq décimales.
+- Les montants, la correspondance des index et les calculs de consommation restent inchangés.
+- Ajout de tests de configuration avec les véritables composants Home Assistant pour vérifier les sélecteurs, la transition vers les prix et la conservation des décimales.
+
 ## 0.2.0 — 2026-12-07
 
 Le prix courant peut désormais être calculé à partir du calendrier distributeur lorsque le lecteur TIC n'expose pas la période active.
