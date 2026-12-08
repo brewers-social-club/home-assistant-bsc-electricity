@@ -280,7 +280,9 @@ const BSC_STYLES = [
   '@media(max-width:420px){.view-tabs,.range-equipment{margin-left:14px;margin-right:14px}}',
 ].join('\n');
 
-class BSCElectricityHourlyCard extends HTMLElement {
+// Older HA frontends can replace both customElements and HTMLElement during
+// startup. Create the class only after that registry is ready, not at import.
+const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
@@ -888,15 +890,35 @@ class BSCElectricityHourlyCard extends HTMLElement {
       this._scrollToEnd = false;
     }
   }
+};
+
+function bscRegisterCard() {
+  // Do not await whenDefined() on a registry captured before HA's polyfill:
+  // that promise can stay pending forever after window.customElements changes.
+  const registry = customElements;
+  const ready = window.__haScopedRegistryReady === true || registry.get('home-assistant');
+  if (!ready && typeof document !== 'undefined') {
+    if (document.querySelector('home-assistant')) {
+      window.setTimeout(bscRegisterCard, 50);
+      return;
+    }
+    // A module in <head> may run before the HA host has been parsed. Standalone
+    // previews have no host and register promptly once parsing has finished.
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bscRegisterCard, { once: true });
+      return;
+    }
+  }
+  if (!registry.get(BSC_CARD_TAG)) registry.define(BSC_CARD_TAG, bscCreateCardClass());
+  window.customCards = window.customCards || [];
+  if (!window.customCards.some((card) => card.type === BSC_CARD_TAG)) {
+    window.customCards.push({
+      type: BSC_CARD_TAG,
+      name: 'BSC · Coûts par heure, jour et mois',
+      description: 'Suivi des coûts et des équipements par heure, jour et mois, avec couleurs HP/HC sur les heures.',
+      preview: true,
+    });
+  }
 }
 
-if (!customElements.get(BSC_CARD_TAG)) customElements.define(BSC_CARD_TAG, BSCElectricityHourlyCard);
-window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card.type === BSC_CARD_TAG)) {
-  window.customCards.push({
-    type: BSC_CARD_TAG,
-    name: 'BSC · Coûts par heure, jour et mois',
-    description: 'Suivi des coûts et des équipements par heure, jour et mois, avec couleurs HP/HC sur les heures.',
-    preview: true,
-  });
-}
+bscRegisterCard();

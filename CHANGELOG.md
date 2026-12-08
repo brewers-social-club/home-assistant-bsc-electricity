@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1 — 2026-12-08
+
+Fiabilisation du chargement de la carte après un redémarrage, pour l'erreur « Custom element not found: bsc-electricity-hourly-card ».
+
+- Inscription persistante du fichier JavaScript parmi les ressources Lovelace, avec adresse versionnée, mise à jour des anciennes entrées et dédoublonnage limité à cette carte.
+- Vérification de la ressource au démarrage et au rechargement de l'intégration ; le chargement normal passe par les ressources du tableau de bord.
+- Ressources YAML préservées ; chargement global de secours et indication de la déclaration manuelle si nécessaire.
+- Enregistrement du composant JavaScript après l'initialisation du registre Home Assistant, y compris lorsque le module est chargé très tôt.
+- Tests de reprise des ressources, de réponse HTTP du fichier et de chargement dans un navigateur avec le véritable polyfill du registre.
+
+Les cartes existantes et les calculs de consommation ne changent pas. Après l'installation et le redémarrage de Home Assistant, recharger la page ou rouvrir l'application.
+
 ## 0.4.0 — 2026-12-08
 
 Coûts par jour et par mois, avec le détail des équipements dans la même carte.

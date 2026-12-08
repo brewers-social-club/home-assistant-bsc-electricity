@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.join(
   'bsc-electricity-hourly-card.js',
 ), 'utf8');
 
-function environment() {
+function environment(options = {}) {
   class Element {
     constructor() { this.isConnected = true; }
     attachShadow() {
@@ -29,11 +29,13 @@ function environment() {
       get: (name) => registry.get(name),
       define: (name, value) => registry.set(name, value),
     },
-    window: { setTimeout, clearTimeout, setInterval, clearInterval, customCards: [] },
+    window: { setTimeout, clearTimeout, setInterval, clearInterval, customCards: [], ...options.window },
+    ...(options.document ? { document: options.document } : {}),
   });
   vm.runInContext(source, context);
   return {
     context,
+    registry,
     Card: registry.get('bsc-electricity-hourly-card'),
     evaluate(expression, input) {
       context.input = input;
@@ -41,6 +43,77 @@ function environment() {
     },
   };
 }
+
+test('standalone registration is immediate and schedules no HA readiness polling', () => {
+  const timers = [];
+  const env = environment({
+    document: { readyState: 'complete', querySelector: () => null },
+    window: { setTimeout: (callback) => timers.push(callback) },
+  });
+  assert.equal(typeof env.Card, 'function');
+  assert.equal(timers.length, 0);
+  assert.equal(env.context.window.customCards.length, 1);
+});
+
+test('early duplicate imports follow the replaced registry and HTMLElement only once', () => {
+  const timers = [];
+  const env = environment({
+    document: { readyState: 'complete', querySelector: () => ({}) },
+    window: { setTimeout: (callback) => timers.push(callback) },
+  });
+  assert.equal(env.Card, undefined);
+  assert.equal(env.registry.size, 0);
+  assert.equal(env.context.window.customCards.length, 0);
+  assert.equal(timers.length, 1);
+  vm.runInContext('(() => {\n' + source + '\n})();', env.context);
+  assert.equal(timers.length, 2);
+
+  // Like the scoped-registry polyfill, replace both globals after module import.
+  const replacement = new Map([['home-assistant', class HomeAssistant {}]]);
+  const FinalHTMLElement = class extends env.context.HTMLElement {};
+  env.context.HTMLElement = FinalHTMLElement;
+  env.context.customElements = {
+    get: (name) => replacement.get(name),
+    define: (name, value) => replacement.set(name, value),
+  };
+  while (timers.length) timers.shift()();
+  const Card = replacement.get('bsc-electricity-hourly-card');
+  assert.equal(typeof Card, 'function');
+  assert.equal(Object.getPrototypeOf(Card.prototype), FinalHTMLElement.prototype);
+  assert.equal(env.registry.size, 0, 'nothing was registered into the old registry');
+  assert.equal(timers.length, 0, 'polling stops once HA is ready');
+  assert.equal(env.context.window.customCards.length, 1);
+});
+
+test('official scoped-registry readiness registers promptly and duplicate loads are harmless', () => {
+  const timers = [];
+  const env = environment({
+    document: { readyState: 'complete', querySelector: () => ({}) },
+    window: { __haScopedRegistryReady: true, setTimeout: (callback) => timers.push(callback) },
+  });
+  const original = env.Card;
+  assert.equal(typeof original, 'function');
+  vm.runInContext('(() => {\n' + source + '\n})();', env.context);
+  assert.equal(env.registry.get('bsc-electricity-hourly-card'), original);
+  assert.equal(env.context.window.customCards.length, 1);
+  assert.equal(timers.length, 0);
+});
+
+test('a module loaded before body parsing waits once and standalone previews still register', () => {
+  const listeners = [];
+  const document = {
+    readyState: 'loading', querySelector: () => null,
+    addEventListener: (name, callback, options) => listeners.push({ name, callback, options }),
+  };
+  const env = environment({ document });
+  assert.equal(env.Card, undefined);
+  assert.equal(listeners.length, 1);
+  assert.equal(listeners[0].name, 'DOMContentLoaded');
+  assert.equal(listeners[0].options.once, true);
+  document.readyState = 'interactive';
+  listeners[0].callback();
+  assert.equal(typeof env.registry.get('bsc-electricity-hourly-card'), 'function');
+});
 
 function hour(overrides = {}) {
   return {

@@ -34,8 +34,10 @@ class ArchiveLifecycleTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(integration, "CostManager", return_value=manager),
             patch("custom_components.bsc_teleinfo_cost.archive.ArchiveManager", return_value=archive),
+            patch("custom_components.bsc_teleinfo_cost.frontend.async_setup_frontend", new_callable=AsyncMock) as setup_frontend,
         ):
             self.assertTrue(await integration.async_setup_entry(hass, entry))
+        setup_frontend.assert_awaited_once_with(hass)
         self.assertIs(manager.archive, archive)
         archive.async_start.assert_awaited_once()
         manager.async_stop.assert_not_awaited()
@@ -46,6 +48,7 @@ class ArchiveLifecycleTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(integration, "CostManager", return_value=manager),
             patch("custom_components.bsc_teleinfo_cost.archive.ArchiveManager", return_value=archive),
+            patch("custom_components.bsc_teleinfo_cost.frontend.async_setup_frontend", new_callable=AsyncMock),
             self.assertLogs(integration.__name__, level="ERROR"),
         ):
             self.assertTrue(await integration.async_setup_entry(hass, entry))

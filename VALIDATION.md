@@ -1,5 +1,17 @@
 # Validation — 8 décembre 2026
 
+## Version 0.4.1
+
+- **140 tests Python isolés réussis** ; aucun changement du moteur de calcul.
+- **61 tests réussis avec Home Assistant 2026.12.0**, dont **12 tests de chargement de la carte**. Les véritables collections Lovelace vérifient l'enregistrement, la reprise de données persistées dans un nouvel objet simulant un redémarrage, la mise à jour de version, le dédoublonnage limité à notre URL, les appels concurrents, le rechargement, les ressources YAML intactes et la reprise après échec.
+- Un serveur **HomeAssistantHTTP réel**, démarré avec le client de test aiohttp, répond **HTTP 200** à l'adresse versionnée enregistrée. Le test contrôle le type MIME JavaScript et l'égalité exacte du contenu avec le fichier distribué.
+- **18 tests JavaScript réussis**, dont les cas de module précoce, changement du registre et de la classe `HTMLElement`, signal de disponibilité officiel, doubles chargements et aperçu autonome.
+- Le scénario local dans **Chromium** utilise le véritable polyfill `@webcomponents/scoped-custom-element-registry@0.0.11`. Il reproduit la perte d'un enregistrement non protégé, puis vérifie le composant corrigé avec deux chargements précoces et un chargement différé. Les imports d'une même URL et d'URLs différentes restent sans doublon. Les trois vues passent aussi sur téléphone/ordinateur, en clair/sombre, sans erreur navigateur.
+- Le téléchargement standard de Chromium étant refusé dans l'environnement local, le scénario a utilisé une distribution Chromium obtenue via npm, sans modifier les dépendances de l'intégration. GitHub Actions conserve son installation Playwright standard et la même régression.
+- Syntaxes Python/JavaScript, JSON, cohérence de version et absence d'erreurs de diff vérifiées. Le code officiel Home Assistant 2026.11 a été comparé pour les API Lovelace/HTTP utilisées ; cette nouvelle version n'a pas encore été exécutée dans la matrice distante GitHub Actions.
+
+Ces vérifications ne reproduisent pas toute l'interface Home Assistant et ne se connectent pas à l'instance de l'utilisateur. La capture reçue prouve l'absence du composant côté navigateur, pas la cause précise de son échec de chargement. Un rechargement complet de la page après la fin du redémarrage reste nécessaire si un onglet a tenté de charger le module avant que sa route soit disponible.
+
 ## Version 0.4.0
 
 - **140 tests Python isolés réussis**, dont 26 tests de projection des équipements et de regroupement par jour/mois : tarifs historiques, montants signés, heures manquantes, périodes en cours/futures, dédoublonnage, hiérarchie, années bissextiles et jours de 23/25 heures.
@@ -50,7 +62,7 @@ python -m unittest discover -s tests_ha -v
 Pour le navigateur, avec Node et Playwright :
 
 ```bash
-npm install --no-save --ignore-scripts --package-lock=false playwright@1.62.1
+npm install --no-save --ignore-scripts --package-lock=false playwright@1.62.1 @webcomponents/scoped-custom-element-registry@0.0.11
 npx playwright install --with-deps chromium
 node tests_js/browser-check.mjs
 ```

@@ -30,7 +30,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .archive import ArchiveManager
+    from .frontend import async_setup_frontend
 
+    # Reconcile the card resource on entry reloads as well as full restarts.
+    await async_setup_frontend(hass)
     manager = CostManager(hass, entry)
     await manager.async_start()
     entry.runtime_data = manager

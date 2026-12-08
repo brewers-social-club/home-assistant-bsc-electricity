@@ -12,6 +12,7 @@ const { chromium } = require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES
 const output = path.resolve(process.env.BSC_PREVIEW_OUTPUT || 'browser-artifacts');
 const projectRoot = process.env.BSC_PROJECT_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cardPath = path.join(projectRoot, 'custom_components/bsc_teleinfo_cost/www/bsc-electricity-hourly-card.js');
+const registryPolyfillPath = require.resolve('@webcomponents/scoped-custom-element-registry');
 
 const fixtureScript = function () {
   const devices = [
@@ -215,13 +216,24 @@ const html = [
   '</script></body></html>',
 ].join('');
 
+// A focused loader fixture, not a full Home Assistant frontend reproduction.
+// Use the actual upstream polyfill to replace the native registry and base class.
+const registrationHtml = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+  + '<title>BSC registration regression</title></head><body><home-assistant></home-assistant>'
+  + '<main></main></body></html>';
+
 await fs.mkdir(output, { recursive: true });
 await fs.writeFile(path.join(output, 'fixture.html'), html);
 const source = await fs.readFile(cardPath);
+const registryPolyfill = await fs.readFile(registryPolyfillPath);
 const server = http.createServer((request, response) => {
   const requestPath = new URL(request.url, 'http://localhost').pathname;
   if (requestPath === '/card.js') {
     response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(source);
+  } else if (requestPath === '/scoped-registry.js') {
+    response.writeHead(200, { 'content-type': 'text/javascript' }); response.end(registryPolyfill);
+  } else if (requestPath === '/registration-fixture') {
+    response.writeHead(200, { 'content-type': 'text/html' }); response.end(registrationHtml);
   } else if (requestPath === '/favicon.ico') {
     response.writeHead(204); response.end();
   } else {
@@ -237,7 +249,85 @@ const browser = await chromium.launch({
 });
 const failures = [];
 const report = [];
+const registrationChecks = [];
 try {
+  for (const mode of ['early-home-assistant', 'early-ready-flag', 'deferred-ready-flag']) {
+    const page = await browser.newPage();
+    page.on('pageerror', (error) => failures.push(mode + ': ' + error.message));
+    await page.goto(url + '/registration-fixture');
+    const legacyInitiallyPresent = await page.evaluate(() => {
+      window.nativeRegistry = customElements;
+      window.nativeHTMLElement = HTMLElement;
+      // Negative control: the unguarded registration used by the earlier card.
+      customElements.define('bsc-early-registration-probe', class extends HTMLElement {});
+      return Boolean(customElements.get('bsc-early-registration-probe'));
+    });
+    assert.equal(legacyInitiallyPresent, true);
+    if (mode.startsWith('early-')) {
+      await page.evaluate(async () => {
+        const first = await import('/card.js?v=early-extra-module');
+        const cached = await import('/card.js?v=early-extra-module');
+        window.identicalModuleReused = first === cached;
+        await import('/card.js?v=early-second-url');
+      });
+      assert.equal(await page.evaluate(() => Boolean(customElements.get('bsc-electricity-hourly-card'))), false,
+        'early modules must not define the card in the native registry');
+    }
+    await page.addScriptTag({ url: url + '/scoped-registry.js' });
+    const replacement = await page.evaluate(() => ({
+      registryReplaced: customElements !== window.nativeRegistry,
+      baseClassReplaced: HTMLElement !== window.nativeHTMLElement,
+      legacyRegistrationLost: !customElements.get('bsc-early-registration-probe'),
+      nativeRegistryRetainsLegacy: Boolean(window.nativeRegistry.get('bsc-early-registration-probe')),
+    }));
+    assert.deepEqual(replacement, {
+      registryReplaced: true, baseClassReplaced: true,
+      legacyRegistrationLost: true, nativeRegistryRetainsLegacy: true,
+    });
+    await page.evaluate((signal) => {
+      window.legacyPromiseResolved = false;
+      customElements.whenDefined('bsc-early-registration-probe').then(() => {
+        window.legacyPromiseResolved = true;
+      });
+      if (signal === 'early-home-assistant') {
+        customElements.define('home-assistant', class extends HTMLElement {});
+      } else {
+        // Current HA publishes this flag before its async home-assistant import.
+        window.__haScopedRegistryReady = true;
+      }
+    }, mode);
+    if (mode === 'deferred-ready-flag') {
+      await page.evaluate(async () => {
+        const first = await import('/card.js?v=lovelace-resource');
+        const cached = await import('/card.js?v=lovelace-resource');
+        window.identicalModuleReused = first === cached;
+      });
+    }
+    await page.waitForFunction(() => Boolean(customElements.get('bsc-electricity-hourly-card')));
+    const ready = await page.evaluate(async () => {
+      const Card = customElements.get('bsc-electricity-hourly-card');
+      const card = new Card();
+      card.setConfig({ type: 'custom:bsc-electricity-hourly-card' });
+      document.querySelector('main').appendChild(card);
+      await import('/card.js?v=late-duplicate-resource');
+      return {
+        registered: Boolean(Card),
+        classUsesCurrentHTMLElement: Object.getPrototypeOf(Card) === HTMLElement,
+        renders: card.shadowRoot.querySelector('h2').textContent === 'Coût par heure',
+        duplicateKeepsClass: customElements.get('bsc-electricity-hourly-card') === Card,
+        identicalModuleReused: window.identicalModuleReused,
+        metadataCount: window.customCards.filter((entry) => entry.type === 'bsc-electricity-hourly-card').length,
+        legacyPromiseResolved: window.legacyPromiseResolved,
+      };
+    });
+    assert.deepEqual(ready, {
+      registered: true, classUsesCurrentHTMLElement: true, renders: true,
+      duplicateKeepsClass: true, identicalModuleReused: true,
+      metadataCount: 1, legacyPromiseResolved: false,
+    });
+    registrationChecks.push({ mode, legacyInitiallyPresent, ...replacement, ...ready });
+    await page.close();
+  }
   for (const [name, viewport, theme] of [
     ['desktop-light', { width: 1000, height: 1100 }, 'light'],
     ['mobile-light', { width: 390, height: 844 }, 'light'],
@@ -376,11 +466,13 @@ try {
     await page.close();
   }
   assert.deepEqual(failures, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', report, failures }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({
+    status: 'passed', registrationChecks, report, failures,
+  }, null, 2));
   console.log(JSON.stringify({
     status: 'passed',
     screenshots: report.flatMap((item) => ['', '-daily', '-monthly'].map((suffix) => item.name + suffix + '.png')),
-    checks: report, failures,
+    registrationChecks, checks: report, failures,
   }));
 } finally {
   await browser.close();

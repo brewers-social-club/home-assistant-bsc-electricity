@@ -97,8 +97,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Install browser test dependency
-        run: npm install --no-save --ignore-scripts --package-lock=false playwright@1.62.1
+      - name: Install browser test dependencies
+        run: npm install --no-save --ignore-scripts --package-lock=false playwright@1.62.1 @webcomponents/scoped-custom-element-registry@0.0.11
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Check mobile and desktop cards

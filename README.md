@@ -9,7 +9,7 @@ Local electricity cost tracking for French four-period distributor tariffs. Conf
 [![Ouvrir dans le Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=brewers-social-club&repository=home-assistant-bsc-electricity&category=integration)
 [![Configurer dans Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bsc_teleinfo_cost)
 
-**Version : 0.4.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
+**Version : 0.4.1 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
 
 Le module calcule les dépenses à partir des différences entre index, conserve les montants acquis lors d'un changement de prix et suit les frais fixes séparément. Les tarifs préremplis sont **un exemple de contrat**, pas un tarif universel : adaptez toutes les composantes à votre propre facture. Le module utilise les capteurs déjà présents dans Home Assistant ; il n'accède pas au port série et ne demande aucune clé API.
 
@@ -187,7 +187,7 @@ Ne pas ajouter à la fois l'énergie suivie globale et les quatre index comme de
 
 Si votre interface Énergie ne propose pas le capteur de coût, la carte fournie fonctionne indépendamment. Les entités doivent être enregistrées par Recorder et leurs premières statistiques peuvent prendre quelques minutes.
 
-Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) fournit une vue complète. La carte horaire est incluse et chargée automatiquement par l'intégration ; aucun second dépôt ni ressource Lovelace manuelle n'est nécessaire :
+Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) fournit une vue complète. La carte est incluse dans l'intégration. Depuis 0.4.1, elle est inscrite automatiquement dans les ressources Lovelace gérées par l'interface ; les anciennes versions de cette ressource sont mises à jour au démarrage et au rechargement de l'intégration. Aucun second dépôt n'est nécessaire. La vue comprend :
 
 - période et prix courant ;
 - coût horaire moyen ;
@@ -198,6 +198,30 @@ Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) 
 - état des données et cumuls, sans dépendance à un identifiant supposé du capteur de diagnostic.
 
 Copier son contenu dans une carte manuelle. Adapter les identifiants si Home Assistant les a renommés. Les statistiques jour/mois proviennent des capteurs cumulatifs, avec le type `change` : [documentation de la carte Statistic](https://www.home-assistant.io/dashboards/statistic/).
+
+### Si la carte affiche « Custom element not found » après un redémarrage
+
+Ce message signifie que le navigateur ne dispose pas du composant `bsc-electricity-hourly-card`. La configuration `type: custom:bsc-electricity-hourly-card` reste valable. Installer **0.4.1 ou plus récent**, redémarrer Home Assistant, puis recharger complètement la page ou rouvrir l'application après le redémarrage. Il n'est pas nécessaire de recréer la carte ni de supprimer l'intégration.
+
+Dans **Paramètres → Tableaux de bord → menu ⋮ → Ressources**, l'entrée suivante doit être de type **Module JavaScript** :
+
+```text
+/bsc_teleinfo_cost/bsc-electricity-hourly-card.js?v=0.4.1
+```
+
+En cas d'absence de cette entrée, recharger l'intégration BSC permet de réessayer son inscription. L'ouverture de cette adresse sur la même instance Home Assistant doit afficher le fichier JavaScript ; une erreur 404 indique que le fichier ou sa route n'est pas disponible, indépendamment du YAML de la carte. Si le problème persiste, joindre la version de Home Assistant, celle de BSC, l'adresse de la ressource et les éventuelles erreurs du navigateur ou des journaux BSC.
+
+Si les ressources sont gérées explicitement en YAML (`lovelace.resource_mode: yaml`), l'intégration ne modifie pas ce fichier. Elle conserve un chargement global de secours, mais recommande de déclarer le module dans la liste `resources` existante :
+
+```yaml
+lovelace:
+  resource_mode: yaml
+  resources:
+    - url: /bsc_teleinfo_cost/bsc-electricity-hourly-card.js?v=0.4.1
+      type: module
+```
+
+Fusionner cet exemple avec la section `lovelace` existante, sans en créer une seconde. Recharger les ressources ou redémarrer Home Assistant, puis recharger la page. La procédure officielle décrit les deux modes de gestion des [ressources personnalisées](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
 
 ### Coût par heure, par jour, par mois et par équipement — depuis 0.4.0
 
