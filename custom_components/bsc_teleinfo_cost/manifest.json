@@ -1,10 +1,11 @@
 {
   "domain": "bsc_teleinfo_cost",
   "name": "BSC Électricité 4 saisons",
+  "after_dependencies": ["energy"],
   "categories": ["helpers.calculate_value", "energy.energy_prices", "energy.meters_monitoring"],
   "codeowners": ["@brewers-social-club"],
   "config_flow": true,
-  "dependencies": ["frontend", "recorder"],
+  "dependencies": ["frontend", "http", "recorder"],
   "documentation": "https://github.com/brewers-social-club/home-assistant-bsc-electricity",
   "integration_type": "helper",
   "iot_class": "calculated",
