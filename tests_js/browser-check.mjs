@@ -31,6 +31,27 @@ const fixtureScript = function () {
       .find((part) => part.type === 'timeZoneName').value.replace('GMT', '');
     return day + 'T00:06:00' + offset;
   };
+  const withSubscription = (record, changes = {}) => {
+    const expected = record.coverage.completed_hours * 3600;
+    const future = record.status === 'future';
+    const fixed = {
+      subscription_cost: expected > 0 && !future ? expected / 3600 * 0.05 : null,
+      subscription_status: future ? 'future' : expected > 0 ? 'ok' : 'partial',
+      subscription_coverage: {
+        expected_seconds: expected, known_seconds: future ? 0 : expected,
+        missing_seconds: 0, not_tracked_seconds: 0,
+      },
+      ...changes,
+    };
+    const known = [record.total_cost, fixed.subscription_cost].filter((value) => typeof value === 'number');
+    return {
+      ...record, ...fixed,
+      bill_cost: known.length ? known.reduce((sum, value) => sum + value, 0) : null,
+      bill_status: future ? 'future' : record.status === 'ok' && fixed.subscription_status === 'ok'
+        ? 'ok' : known.length ? 'partial'
+          : fixed.subscription_status === 'not_tracked' ? 'not_tracked' : 'missing_data',
+    };
+  };
   const summarize = (buckets) => {
     const valid = buckets.filter((bucket) => ['ok', 'partial'].includes(bucket.status));
     const sum = (key) => valid.reduce((total, bucket) => total + (Number(bucket[key]) || 0), 0);
@@ -38,7 +59,14 @@ const fixtureScript = function () {
     for (const key of ['expected_hours', 'completed_hours', 'counted_hours', 'missing_hours', 'pending_hours']) {
       coverage[key] = buckets.reduce((total, bucket) => total + (bucket.coverage ? bucket.coverage[key] : 0), 0);
     }
-    return {
+    const subscriptionCoverage = {};
+    for (const key of ['expected_seconds', 'known_seconds', 'missing_seconds', 'not_tracked_seconds']) {
+      subscriptionCoverage[key] = buckets.reduce((total, bucket) => total + (bucket.subscription_coverage?.[key] || 0), 0);
+    }
+    const fixed = buckets.map((bucket) => bucket.subscription_cost).filter((value) => typeof value === 'number');
+    const subscriptionCost = fixed.length ? fixed.reduce((total, value) => total + value, 0) : null;
+    const summary = {
+      status: valid.length ? coverage.missing_hours || coverage.pending_hours ? 'partial' : 'ok' : 'missing_data',
       total_cost: valid.length ? sum('total_cost') : null,
       total_energy_kwh: valid.length ? sum('total_energy_kwh') : null,
       unallocated_cost: valid.length ? sum('unallocated_cost') : null,
@@ -54,6 +82,12 @@ const fixtureScript = function () {
         };
       }),
     };
+    return withSubscription(summary, {
+      subscription_cost: subscriptionCost,
+      subscription_status: subscriptionCost === null ? 'missing_data'
+        : subscriptionCoverage.missing_seconds || subscriptionCoverage.not_tracked_seconds ? 'partial' : 'ok',
+      subscription_coverage: subscriptionCoverage,
+    });
   };
   const makeDay = (day) => {
     const midnight = Date.parse(day + 'T00:06:00+01:00');
@@ -82,6 +116,8 @@ const fixtureScript = function () {
         hour.total_cost = null;
         hour.total_energy_kwh = null;
         hour.devices = [];
+        hour.unallocated_cost = null;
+        hour.unallocated_energy_kwh = null;
       }
       if (index === 18) {
         hour.breakdown_status = 'inconsistent';
@@ -96,14 +132,27 @@ const fixtureScript = function () {
         expected_hours: 1, completed_hours: 1, counted_hours: hour.status === 'ok' ? 1 : 0,
         missing_hours: hour.status === 'ok' ? 0 : 1, pending_hours: 0,
       };
-      hours.push(hour);
+      const fixed = index === 0 ? { subscription_cost: 0 }
+        : index === 1 ? {
+          subscription_cost: 0.025, subscription_status: 'partial',
+          subscription_coverage: { expected_seconds: 3600, known_seconds: 1800, missing_seconds: 1800, not_tracked_seconds: 0 },
+        } : index === 3 || index === 4 ? {
+          subscription_cost: null, subscription_status: index === 3 ? 'missing_data' : 'not_tracked',
+          subscription_coverage: {
+            expected_seconds: 3600, known_seconds: 0,
+            missing_seconds: index === 3 ? 3600 : 0, not_tracked_seconds: index === 4 ? 3600 : 0,
+          },
+        } : {};
+      hours.push(withSubscription(hour, fixed));
     }
+    const closedHours = hours.filter((hour) => Date.parse(hour.end) <= Date.parse(observedAt));
     return {
       schema_version: 1, entry_id: 'demo', title: 'Local de démonstration',
       date: day, time_zone: 'Europe/Paris', offset_minutes: 6,
       allocation_method: 'dominant_overlap', tariff_source: 'configured_calendar',
       generated_at: observedAt, tracking_status: { ready: true, period: 'HPH' },
-      aggregation: 'hour', devices, buckets: hours, summary: summarize(hours), warnings: [],
+      aggregation: 'hour', devices, buckets: closedHours, summary: summarize(closedHours), warnings: [],
+      subscription: { method: 'calendar_month_seconds', basis: 'completed_hours', history_complete: false },
     };
   };
   const makeGrouped = (day, aggregation) => {
@@ -135,7 +184,7 @@ const fixtureScript = function () {
       const cost = ['ok', 'partial'].includes(status) ? (aggregation === 'month' ? 24 : 2.4) * (index + 1) : null;
       const energy = cost === null ? null : cost * 4;
       const shares = [0.25, 0.14, 0.35, 0.06, 0.05];
-      buckets.push({
+      buckets.push(withSubscription({
         start, end, status, in_progress: inProgress, coverage, period: null, unit_price: null,
         total_cost: cost, total_energy_kwh: energy,
         devices: devices.map((device, deviceIndex) => ({
@@ -150,7 +199,7 @@ const fixtureScript = function () {
           HCH: { cost: cost * 0.3, energy_kwh: energy * 0.3, counted_hours: counted / 3 },
           HPH: { cost: cost * 0.7, energy_kwh: energy * 0.7, counted_hours: counted * 2 / 3 },
         },
-      });
+      }));
     }
     return {
       schema_version: 1, entry_id: 'demo', title: 'Local de démonstration',
@@ -376,6 +425,21 @@ try {
     await page.screenshot({ path: path.join(output, name + '.png'), fullPage: true });
     report.push({ name, metrics });
     const card = page.locator('bsc-electricity-hourly-card');
+    const checkBillSummary = async (includeSubscription = true) => {
+      const expected = await page.evaluate((include) => new Intl.NumberFormat('fr-FR', {
+        style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2,
+      }).format(window.fixtureCard._data.summary[include ? 'bill_cost' : 'total_cost']), includeSubscription);
+      assert.equal(await card.locator('.amount').textContent(), expected);
+      assert.match(await card.locator('.summary-label').textContent(), includeSubscription
+        ? /Consommation \+ abonnement TTC/ : /hors abonnement/);
+      if (includeSubscription) {
+        assert.match(await card.locator('.device-legend').textContent(), /Abonnement/);
+        assert.equal(await card.locator('.detail .subscription-row td').nth(1).textContent(), '—');
+      }
+    };
+    await checkBillSummary();
+    assert.match(await card.locator('.subscription-summary').textContent(), /Abonnement partiel/);
+    assert.equal(await card.locator('[data-hour="11"] [data-series="__subscription"]').count(), 1);
     await card.locator('[data-view="day"]').click();
     await page.waitForFunction(() => window.fixtureCard._data.aggregation === 'day' && !window.fixtureCard._loading);
     assert.equal(await card.locator('[data-action="date"]').getAttribute('type'), 'month');
@@ -385,6 +449,7 @@ try {
     assert.ok(await card.locator('.partial-outline').count() > 0);
     assert.ok(await card.locator('.future-mark').count() > 0);
     await card.locator('[data-bucket="7"]').click();
+    await checkBillSummary();
     assert.match(await card.locator('.detail').textContent(), /En cours.*Total partiel/s);
     assert.match(await card.locator('.archive-status').textContent(), /Préparation de l’historique/);
     await card.locator('.range-equipment>summary').click();
@@ -399,7 +464,8 @@ try {
     await card.locator('[data-bucket="8"]').click();
     assert.match(await card.locator('.detail').textContent(), /À venir.*Aucun montant/s);
     await card.locator('[data-bucket="2"]').click();
-    assert.match(await card.locator('.detail').textContent(), /Relevés manquants/);
+    assert.match(await card.locator('.detail').textContent(), /Consommation indisponible.*Seul l’abonnement connu/s);
+    assert.equal(await card.locator('[data-bucket="2"] [data-series]').count(), 1);
     await card.locator('[data-action="previous"]').click();
     await page.waitForFunction(() => window.fixtureCard._data.date.startsWith('2026-11')
       && window.fixtureCard._data.aggregation === 'day' && !window.fixtureCard._loading);
@@ -413,6 +479,7 @@ try {
     assert.equal(await card.locator('.tariff-band').count(), 0);
     assert.equal(await card.locator('.hc-swatch,.hp-swatch,.tariff-chip').count(), 0);
     await card.locator('[data-bucket="11"]').click();
+    await checkBillSummary();
     assert.match(await card.locator('.detail').textContent(), /décembre 2026.*En cours.*Total partiel/s);
     assert.equal(await card.locator('.tariff-breakdown').count(), 1);
     await card.locator('.range-equipment>summary').click();
@@ -436,11 +503,38 @@ try {
     if (name === 'mobile-light') {
       await card.locator('[data-hour="1"]').focus();
       await page.keyboard.press('ArrowRight');
-      assert.match(await card.locator('.detail').textContent(), /Relevés manquants/);
+      assert.match(await card.locator('.detail').textContent(), /Consommation indisponible.*Seul l’abonnement connu/s);
+      assert.equal(await card.locator('[data-hour="2"] [data-series]').count(), 1);
+      assert.equal(await card.locator('.detail .subscription-row td').nth(2).textContent(), '0,05 €');
+      await page.screenshot({ path: path.join(output, 'mobile-subscription-only.png'), fullPage: true });
+      await card.locator('[data-hour="3"]').click();
+      assert.match(await card.locator('.subscription-gap').textContent(), /Historique d’abonnement indisponible/);
+      assert.equal(await card.locator('.detail .subscription-row td').nth(2).textContent(), '—');
+      await card.locator('[data-hour="4"]').click();
+      assert.match(await card.locator('.subscription-gap').textContent(), /Avant le début du suivi/);
+      await card.locator('[data-hour="0"]').click();
+      assert.equal(await card.locator('.detail .subscription-row td').nth(2).textContent(), '0,00 €');
       await card.locator('[data-hour="18"]').click();
       assert.match(await card.locator('.detail').textContent(), /ne concordent pas/);
       assert.match(await card.locator('.detail table').textContent(), /-/);
       await page.screenshot({ path: path.join(output, 'mobile-inconsistent.png'), fullPage: true });
+      await page.evaluate(() => window.fixtureCard.setConfig({
+        type: 'custom:bsc-electricity-hourly-card', include_subscription: false,
+      }));
+      await page.waitForFunction(() => !window.fixtureCard._loading);
+      await checkBillSummary(false);
+      assert.equal(await card.locator('[data-series="__subscription"],.subscription-row').count(), 0);
+      assert.doesNotMatch(await card.locator('.device-legend').textContent(), /Abonnement/);
+      assert.equal(await page.evaluate(() => window.fixtureCalls.some((command) => 'include_subscription' in command)), false);
+      await page.evaluate(() => window.fixtureCard.setConfig({ type: 'custom:bsc-electricity-hourly-card' }));
+      await page.waitForFunction(() => !window.fixtureCard._loading);
+      await page.evaluate(() => { window.fixtureCard._date = '2026-12-08'; window.fixtureCard._invalidate(); });
+      await page.waitForFunction(() => window.fixtureCard._data.date === '2026-12-08' && !window.fixtureCard._loading);
+      assert.equal(await card.locator('[data-hour]').count(), 7, 'current incomplete hour stays absent');
+      await checkBillSummary();
+      assert.equal(await page.evaluate(() => window.fixtureCard._data.summary.subscription_coverage.expected_seconds), 7 * 3600);
+      await page.evaluate(() => { window.fixtureCard._date = '2026-12-07'; window.fixtureCard._invalidate(); });
+      await page.waitForFunction(() => window.fixtureCard._data.date === '2026-12-07' && !window.fixtureCard._loading);
       await page.evaluate(() => { window.fixtureDelay = true; });
       await card.locator('[data-action="previous"]').click();
       await card.locator('[data-action="previous"]').click();

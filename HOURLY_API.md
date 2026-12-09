@@ -1,5 +1,35 @@
 # Cost views and archive contract
 
+## Fixed subscription charges — version 0.5.0
+
+The `/periods` response adds fixed-charge fields to every bucket and its summary. Existing `total_cost`, equipment costs, `unallocated_cost` and tariff totals remain **consumption-only** for compatibility. The bundled card defaults to the combined `bill_cost` and draws subscription as its own series; `include_subscription: false` is a client-side display option, not a WebSocket request parameter.
+
+```json
+{
+  "total_cost": 0.20,
+  "subscription_cost": 0.04335403225806452,
+  "subscription_status": "ok",
+  "subscription_coverage": {
+    "expected_seconds": 3600,
+    "known_seconds": 3600,
+    "missing_seconds": 0,
+    "not_tracked_seconds": 0
+  },
+  "bill_cost": 0.24335403225806452,
+  "bill_status": "ok"
+}
+```
+
+`subscription_cost` is the known fixed-charge subtotal, or null when no covered interval is known. Its status is `ok`, `partial`, `missing_data`, `future` or `not_tracked`. The combined `bill_cost` sums only known components and `bill_status` stays partial whenever either component lacks coverage. A known zero remains numeric zero. A known subscription with missing consumption is visible but is never described as a complete bill. Subscription has no kWh and never enters equipment costs or the unallocated consumption balance.
+
+The common cutoff is the latest **completed :06 hour** of the selected range. Future and unfinished hours are not charged by the graph. The separate cumulative ledger still accrues through its most recent update. Calendar-month prorating uses actual elapsed seconds and the historical billing time zone, including leap years, DST and month boundaries. Chart periods remain :06-based and may straddle a midnight billing-month boundary.
+
+`Ledger.subscription_snapshot()` returns a detached journal of fixed-charge intervals and its known current rate. `subscription.calculate_subscription(snapshot, start, end, now)` computes a read-only historical subtotal, capped at `now`. `periods.add_subscription_costs(analyzed, now, snapshot)` adds it to consumption aggregates without changing the source arrays or the ledger.
+
+Each new accrual records the same previous rate and calendar used by the existing ledger, coalescing adjacent unchanged intervals. Old snapshots migrate without changing accumulated amounts; their journal starts at their last saved fixed-charge checkpoint. Earlier hourly subscription amounts remain unknown. The first TIC observation date must not be used as a subscription start, and today's rate must not be applied retroactively to fill that gap.
+
+Top-level `subscription` metadata reports `available`, `method: calendar_month_seconds`, `basis: completed_hours`, the current billing `time_zone`, `history_complete`, `known_since`, `tracking_started_at`, `recorded_until` and `counted_until`. The caller must be allowed to read both fixed cumulative cost and monthly subscription entities before the backend snapshots this journal. Missing or restricted fixed sources leave the authorized consumption view intact, with null subscription values and no subscription tracking dates. Permissions are checked again after asynchronous work.
+
 ## Hours, days and months — version 0.4.0
 
 The bundled card now uses `bsc_teleinfo_cost/periods`. The legacy `/hourly` command described below remains available.
@@ -114,4 +144,4 @@ For hierarchical devices, display the parent's own contribution after subtractin
 
 The backend resolves total-cost/energy/per-period-price sensors using their entity-registry unique IDs for the selected config entry, rather than assuming entity names. Enforce the caller's entity read permissions before reading history. Query a lookback before the day's first boundary and distinguish the synthetic initial sample; never treat it as a new physical reading. Numeric streams may use actual neighboring observations with their original timestamps. The distributor calendar is editable even when a TIC source drives the current price. Raw Recorder retention limits available history; no replacement with coarser statistics is allowed.
 
-The card is `custom:bsc-electricity-hourly-card`. The integration serves its local JavaScript and registers the versioned URL with `frontend.add_extra_js_url`. No external chart library or manual Lovelace resource registration is needed. Equipment colours are stable; HC/HP uses a separate green/orange band. Clicking a window reveals the exact interval, unit price, equipment table and sampling quality.
+The card is `custom:bsc-electricity-hourly-card`. The integration serves its local JavaScript and registers a persistent versioned Lovelace module resource in storage mode. `frontend.add_extra_js_url` remains a fallback for YAML resource mode or registration failures; user-managed YAML is never edited. No external chart library is needed. Equipment colours are stable; HC/HP uses a separate green/orange band. Clicking a window reveals the exact interval, unit price, equipment table and sampling quality.

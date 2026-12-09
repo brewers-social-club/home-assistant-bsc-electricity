@@ -8,6 +8,7 @@ import probatio
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
@@ -15,7 +16,7 @@ from .hourly_api import (
     DEVICE_SCHEMA, HourlyDataError, _can_read, _native_devices, _select_entry,
     prepare_devices,
 )
-from .periods import aggregate_hours, project_hours, scope_dates
+from .periods import add_subscription_costs, aggregate_hours, project_hours, scope_dates
 
 _LOGGER = logging.getLogger(__name__)
 _DATA_KEY = f"{DOMAIN}_periods_api"
@@ -41,9 +42,20 @@ def prepare_archive_devices(hass, user, requested, archive):
     return devices, warnings
 
 
-def _project_and_aggregate(aggregation, selected_date, now, hours, devices):
+def resolve_subscription_sources(hass, entry):
+    """Fixed-charge access is separate from permissions for consumption."""
+    registry = er.async_get(hass)
+    sources = [
+        registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{suffix}")
+        for suffix in ("cout_abonnement_ttc", "abonnement_mensuel_ttc")
+    ]
+    return sources if all(sources) else []
+
+
+def _project_and_aggregate(aggregation, selected_date, now, hours, devices, subscription):
     projected = project_hours(hours, devices)
-    return aggregate_hours(aggregation, selected_date, now, projected, devices)
+    analyzed = aggregate_hours(aggregation, selected_date, now, projected, devices)
+    return add_subscription_costs(analyzed, now, subscription)
 
 
 async def async_build_response(hass: HomeAssistant, user, msg):
@@ -72,9 +84,17 @@ async def async_build_response(hass: HomeAssistant, user, msg):
     archive.schedule_current_if_due(first, last)
     hours = await archive.async_get_hours(first, last, devices)
     now = dt_util.utcnow()
-    analyzed = await hass.async_add_executor_job(_project_and_aggregate, aggregation, msg["date"], now, hours, devices)
+    fixed_sources = resolve_subscription_sources(hass, entry)
+    can_read_subscription = bool(fixed_sources) and _can_read(user, fixed_sources)
+    subscription = manager.ledger.subscription_snapshot() if can_read_subscription else None
+    analyzed = await hass.async_add_executor_job(
+        _project_and_aggregate, aggregation, msg["date"], now, hours, devices, subscription,
+    )
     # A permission revocation during storage/executor I/O also takes effect.
-    if not _can_read(user, list(sources.values()) + [device["id"] for device in devices]):
+    required = list(sources.values()) + [device["id"] for device in devices]
+    if can_read_subscription:
+        required.extend(fixed_sources)
+    if not _can_read(user, required):
         raise HourlyDataError("unauthorized", "L'accès aux capteurs nécessaires n'est plus autorisé.")
     response = {
         "schema_version": 1, "entry_id": entry.entry_id,
@@ -87,6 +107,8 @@ async def async_build_response(hass: HomeAssistant, user, msg):
         **analyzed,
     }
     response["warnings"] = warnings + analyzed.get("warnings", [])
+    if not can_read_subscription:
+        response["warnings"].append("L'abonnement n'est pas disponible pour cette vue ; le total connu peut être incomplet.")
     if response["archive"].get("latest_error"):
         response["warnings"].append(response["archive"]["latest_error"])
     return response

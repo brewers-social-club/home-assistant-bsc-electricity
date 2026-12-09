@@ -9,7 +9,7 @@ Local electricity cost tracking for French four-period distributor tariffs. Conf
 [![Ouvrir dans le Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=brewers-social-club&repository=home-assistant-bsc-electricity&category=integration)
 [![Configurer dans Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bsc_teleinfo_cost)
 
-**Version : 0.4.1 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
+**Version : 0.5.0 · Home Assistant 2026.11 ou plus récent · Licence MIT.**
 
 Le module calcule les dépenses à partir des différences entre index, conserve les montants acquis lors d'un changement de prix et suit les frais fixes séparément. Les tarifs préremplis sont **un exemple de contrat**, pas un tarif universel : adaptez toutes les composantes à votre propre facture. Le module utilise les capteurs déjà présents dans Home Assistant ; il n'accède pas au port série et ne demande aucune clé API.
 
@@ -187,7 +187,7 @@ Ne pas ajouter à la fois l'énergie suivie globale et les quatre index comme de
 
 Si votre interface Énergie ne propose pas le capteur de coût, la carte fournie fonctionne indépendamment. Les entités doivent être enregistrées par Recorder et leurs premières statistiques peuvent prendre quelques minutes.
 
-Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) fournit une vue complète. La carte est incluse dans l'intégration. Depuis 0.4.1, elle est inscrite automatiquement dans les ressources Lovelace gérées par l'interface ; les anciennes versions de cette ressource sont mises à jour au démarrage et au rechargement de l'intégration. Aucun second dépôt n'est nécessaire. La vue comprend :
+Le fichier [`examples/carte_electricite.yaml`](examples/carte_electricite.yaml) fournit une vue complète. La carte est incluse dans l'intégration. Depuis 0.5.0, elle est inscrite automatiquement dans les ressources Lovelace gérées par l'interface ; les anciennes versions de cette ressource sont mises à jour au démarrage et au rechargement de l'intégration. Aucun second dépôt n'est nécessaire. La vue comprend :
 
 - période et prix courant ;
 - coût horaire moyen ;
@@ -201,12 +201,12 @@ Copier son contenu dans une carte manuelle. Adapter les identifiants si Home Ass
 
 ### Si la carte affiche « Custom element not found » après un redémarrage
 
-Ce message signifie que le navigateur ne dispose pas du composant `bsc-electricity-hourly-card`. La configuration `type: custom:bsc-electricity-hourly-card` reste valable. Installer **0.4.1 ou plus récent**, redémarrer Home Assistant, puis recharger complètement la page ou rouvrir l'application après le redémarrage. Il n'est pas nécessaire de recréer la carte ni de supprimer l'intégration.
+Ce message signifie que le navigateur ne dispose pas du composant `bsc-electricity-hourly-card`. La configuration `type: custom:bsc-electricity-hourly-card` reste valable. Installer **0.5.0 ou plus récent**, redémarrer Home Assistant, puis recharger complètement la page ou rouvrir l'application après le redémarrage. Il n'est pas nécessaire de recréer la carte ni de supprimer l'intégration.
 
 Dans **Paramètres → Tableaux de bord → menu ⋮ → Ressources**, l'entrée suivante doit être de type **Module JavaScript** :
 
 ```text
-/bsc_teleinfo_cost/bsc-electricity-hourly-card.js?v=0.4.1
+/bsc_teleinfo_cost/bsc-electricity-hourly-card.js?v=0.5.0
 ```
 
 En cas d'absence de cette entrée, recharger l'intégration BSC permet de réessayer son inscription. L'ouverture de cette adresse sur la même instance Home Assistant doit afficher le fichier JavaScript ; une erreur 404 indique que le fichier ou sa route n'est pas disponible, indépendamment du YAML de la carte. Si le problème persiste, joindre la version de Home Assistant, celle de BSC, l'adresse de la ressource et les éventuelles erreurs du navigateur ou des journaux BSC.
@@ -217,7 +217,7 @@ Si les ressources sont gérées explicitement en YAML (`lovelace.resource_mode: 
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /bsc_teleinfo_cost/bsc-electricity-hourly-card.js?v=0.4.1
+    - url: /bsc_teleinfo_cost/bsc-electricity-hourly-card.js?v=0.5.0
       type: module
 ```
 
@@ -243,7 +243,25 @@ Les boutons **Heures / Jours / Mois** changent la granularité de la même carte
 | Jours | Un mois choisi | Une journée de 00:06 à 00:06 le lendemain |
 | Mois | Une année choisie | Un mois, du premier jour à 00:06 au premier jour suivant à 00:06 |
 
-Chaque vue comporte un récapitulatif des **équipements sur la période**, en kWh et en euros, ainsi que le détail de chaque barre. Les totaux journaliers et mensuels additionnent les coûts déjà calculés aux tarifs historiques ; le tarif actuel n'est pas appliqué rétroactivement. Ils correspondent à la consommation TTC, **hors abonnement**.
+Chaque vue comporte un récapitulatif des **équipements sur la période**, en kWh et en euros, ainsi que le détail de chaque barre. Les totaux journaliers et mensuels additionnent les coûts déjà calculés aux tarifs historiques ; le tarif actuel n'est pas appliqué rétroactivement. Depuis **0.5.0**, le total affiché ajoute **l'abonnement TTC connu au prorata du temps**, identifié séparément dans les barres et le détail.
+
+#### Abonnement inclus au prorata du temps
+
+L'abonnement est une charge du local, affichée dans sa propre série **Abonnement**. Les lignes des équipements et **Non attribué** représentent toujours uniquement la consommation. La carte présente le sous-total de consommation, l'abonnement et leur total connu.
+
+Pour chaque tarif d'abonnement enregistré, le calcul est : **montant mensuel TTC × secondes couvertes / secondes réelles du mois civil**. Les mois de 28, 29, 30 ou 31 jours, les changements d'heure et les révisions d'abonnement sont pris en compte. Le montant mensuel reprend les paramètres déjà utilisés par les capteurs de cumul, notamment CTA et TVA. Le calendrier du prorata conserve le fuseau configuré dans Home Assistant lors de chaque calcul du cumul.
+
+Le graphique reste limité aux **heures terminées à :06** : l'abonnement de l'heure encore ouverte n'entre pas dans son total. Les capteurs cumulatifs continuent, eux, à évoluer toutes les dix secondes. Les journées et mois du graphique commencent à 00:06 ; un créneau qui traverse minuit le premier du mois utilise successivement les durées des deux mois civils. Une journée de changement d'heure compte 23 ou 25 heures réelles.
+
+**Mise à jour d'une ancienne version :** les cumuls d'abonnement existants sont conservés intégralement. Comme ces versions n'enregistraient pas un journal des taux mensuels, leur ventilation passée par heure/jour/mois reste inconnue. Le nouveau journal commence au dernier point de calcul sauvegardé ; les périodes antérieures restent indiquées **Abonnement indisponible** ou **Abonnement partiel** dans la carte. Le tarif d'aujourd'hui n'est pas utilisé pour recréer artificiellement cet historique. Pour une nouvelle installation, le début de l'abonnement est enregistré séparément de la date des premières mesures TIC.
+
+Une consommation manquante n'efface pas un abonnement connu : la carte peut afficher la charge fixe avec la mention **Consommation indisponible**, et conserve un total partiel. L'accès aux deux capteurs d'abonnement est vérifié indépendamment des droits de lecture de la consommation.
+
+L'inclusion est activée par défaut, sans changement de YAML. Pour une carte limitée à la consommation, ajouter :
+
+```yaml
+include_subscription: false
+```
 
 La vue initiale reste **Heures**, afin de conserver les cartes existantes. Pour ouvrir directement la vue journalière ou mensuelle, ajouter respectivement `view: daily` ou `view: monthly`. Le [fichier d'exemples](examples/cartes_cout_jour_mois.yaml) fournit deux cartes prêtes à copier. Les boutons restent disponibles dans chaque carte.
 
@@ -252,7 +270,7 @@ Une journée ou un mois en cours affiche uniquement les heures terminées dispon
 - **Une barre par heure terminée, de XX:06 à l'heure suivante à :06**, en Europe/Paris. La journée du graphique va de 00:06 à 00:06 le lendemain. Les jours de changement d'heure comportent 23 ou 25 heures réelles ; les détails distinguent les deux occurrences de l'heure répétée.
 - **Vert : heures creuses ; orange : heures pleines.** La bande tarifaire est séparée des couleurs des équipements. Toucher une barre affiche l'intervalle, le tarif historique, les kWh et les euros par équipement.
 - **Règle d'affectation :** toute la consommation entre deux relevés réels va au créneau avec lequel cet intervalle a la plus grande durée en commun. En cas d'égalité, le plus récent est retenu. Exemple : 05:56 → 06:08 représente 10 minutes dans 05:06–06:06 et 2 minutes dans 06:06–07:06 ; tout l'incrément va au premier créneau. Aucun prorata ni interpolation n'est appliqué. Un long trou de mesures peut donc regrouper la consommation sur une seule barre.
-- **Coût général :** les différences du coût cumulé Linky sont conservées et réparties selon cette règle, sans modifier la comptabilité existante. **Équipements :** l'énergie affectée à l'heure est multipliée par son prix historique. Les frais fixes ne sont pas inclus dans le graphique.
+- **Coût de consommation :** les différences du coût cumulé Linky sont conservées et réparties selon cette règle, sans modifier la comptabilité existante. **Équipements :** l'énergie affectée à l'heure est multipliée par son prix historique. **Abonnement :** ajouté séparément au prorata du temps, indépendamment de la règle d'affectation des relevés.
 - **Tarif de chaque heure :** le calendrier distributeur configuré fixe la période ; le prix provient de l'historique du capteur BSC correspondant à cette période. Un retard de publication du STGE ne décale ainsi pas les horaires contractuels. Une heure traversant un changement de saison ou de prix reste une lacune : elle n'a pas un tarif unique.
 - Les équipements imbriqués ne sont pas comptés deux fois : la part propre d'un parent est séparée de ses enfants. Le solde est nommé **Non attribué**. Si les appareils dépassent le total général, le détail montre l'écart ; aucune mise à l'échelle ne le dissimule.
 - Le calcul initial utilise les relevés bruts disponibles. Les heures incomplètes, resets et données indisponibles ne deviennent pas des zéros ; les prix actuels ne remplacent pas des prix historiques manquants. L'affectation temporelle est une convention de répartition, pas une mesure physique supplémentaire à la seconde exacte.

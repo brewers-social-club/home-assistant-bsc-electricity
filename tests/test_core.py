@@ -328,6 +328,131 @@ class FixedCostTests(unittest.TestCase):
         self.assertEqual(changed.fixed_htt, D("60.42"))
         self.assertEqual(changed.fixed_ttc, D("76.5108"))
 
+    def test_subscription_start_is_independent_of_an_old_tic_reading(self):
+        ledger = Ledger(RATES)
+        old_reading = T0 - timedelta(days=2)
+        observe(ledger, "HPH", "100", at=old_reading)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        history = ledger.subscription_snapshot()
+        self.assertEqual(ledger.started_at, old_reading.isoformat())
+        self.assertEqual(history["true_start"], T0.isoformat())
+        self.assertEqual(history["known_from"], T0.isoformat())
+        self.assertEqual(history["intervals"], [])
+        self.assertEqual(ledger.fixed_ttc, D("0"))
+
+    def test_frequent_fixed_updates_coalesce_and_query_copies_are_read_only(self):
+        ledger = Ledger(RATES)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        for seconds in range(10, 301, 10):
+            ledger.accrue_fixed(T0 + timedelta(seconds=seconds), "Europe/Paris")
+        before = ledger.snapshot()
+        history = ledger.subscription_snapshot()
+        self.assertEqual(len(history["intervals"]), 1)
+        self.assertEqual(history["intervals"][0]["start"], T0.isoformat())
+        self.assertEqual(history["intervals"][0]["end"], (T0 + timedelta(minutes=5)).isoformat())
+        self.assertEqual(D(history["open_tail"]["monthly_ttc"]), D("32.2554"))
+        history["intervals"][0]["monthly_ttc"] = "999"
+        history["open_tail"]["monthly_ttc"] = "999"
+        self.assertEqual(ledger.snapshot(), before)
+        restored = Ledger(RATES, json.loads(json.dumps(before)))
+        self.assertEqual(restored.snapshot(), before)
+        returned = ledger.snapshot()
+        returned["fixed_history"]["intervals"].clear()
+        self.assertEqual(ledger.snapshot(), before)
+
+    def test_fixed_journal_keeps_old_gap_rate_and_new_open_tail_rate(self):
+        start = datetime(2026, 12, 1, tzinfo=PARIS)
+        january = datetime(2027, 1, 1, tzinfo=PARIS)
+        february = datetime(2027, 2, 1, tzinfo=PARIS)
+        ledger = Ledger(RATES)
+        ledger.accrue_fixed(start, "Europe/Paris")
+        changed = Ledger({**RATES, "subscription_supply": "24.08"}, ledger.snapshot())
+        changed.accrue_fixed(january, "Europe/Paris")
+        history = changed.subscription_snapshot()
+        self.assertEqual(D(history["intervals"][0]["monthly_ttc"]), D("32.2554"))
+        self.assertEqual(D(history["open_tail"]["monthly_ttc"]), D("44.2554"))
+        changed.accrue_fixed(february, "Europe/Paris")
+        history = changed.subscription_snapshot()
+        self.assertEqual([D(item["monthly_ttc"]) for item in history["intervals"]], [D("32.2554"), D("44.2554")])
+        self.assertEqual(history["intervals"][1]["start"], january.isoformat())
+        self.assertEqual(changed.fixed_ttc, D("76.5108"))
+
+    def test_legacy_fixed_totals_survive_without_inventing_prior_rate_history(self):
+        start = datetime(2026, 12, 1, tzinfo=PARIS)
+        checkpoint = datetime(2026, 12, 3, tzinfo=PARIS)
+        resumed = checkpoint + timedelta(hours=1)
+        ledger = Ledger(RATES)
+        observe(ledger, "HPH", "100", at=start - timedelta(days=1))
+        ledger.accrue_fixed(start, "Europe/Paris")
+        ledger.accrue_fixed(checkpoint, "Europe/Paris")
+        saved = ledger.snapshot()
+        del saved["fixed_history"]
+        restored = Ledger({**RATES, "subscription_supply": "24.08"}, saved)
+        history = restored.subscription_snapshot()
+        self.assertIsNone(history["true_start"])
+        self.assertEqual(history["known_from"], checkpoint.isoformat())
+        self.assertEqual(history["recorded_until"], checkpoint.isoformat())
+        self.assertEqual(history["intervals"], [])
+        self.assertIsNone(history["open_tail"])
+        self.assertEqual(restored.fixed_ttc, ledger.fixed_ttc)
+        restored.accrue_fixed(resumed, "Europe/Paris")
+        history = restored.subscription_snapshot()
+        self.assertEqual(history["intervals"][0]["start"], checkpoint.isoformat())
+        self.assertEqual(D(history["intervals"][0]["monthly_ttc"]), D("32.2554"))
+        self.assertEqual(D(history["open_tail"]["monthly_ttc"]), D("44.2554"))
+        self.assertIsNone(history["true_start"])
+        self.assertEqual(restored.fixed_ttc, ledger.fixed_ttc + D("32.2554") / D(744))
+        self.assertEqual(Ledger(RATES, restored.snapshot()).subscription_snapshot(), history)
+
+    def test_legacy_empty_fixed_ledger_acquires_a_real_start_on_first_accrual(self):
+        saved = Ledger(RATES).snapshot()
+        del saved["fixed_history"]
+        ledger = Ledger(RATES, saved)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        self.assertEqual(ledger.subscription_snapshot()["true_start"], T0.isoformat())
+
+    def test_same_timestamp_rate_change_does_not_rewrite_prior_intervals(self):
+        ledger = Ledger(RATES)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        end = T0 + timedelta(hours=1)
+        ledger.accrue_fixed(end, "Europe/Paris")
+        changed = Ledger({**RATES, "subscription_supply": "24.08"}, ledger.snapshot())
+        original_cost = changed.fixed_ttc
+        changed.accrue_fixed(end, "Europe/Paris")
+        history = changed.subscription_snapshot()
+        self.assertEqual(len(history["intervals"]), 1)
+        self.assertEqual(D(history["intervals"][0]["monthly_ttc"]), D("32.2554"))
+        self.assertEqual(D(history["open_tail"]["monthly_ttc"]), D("44.2554"))
+        self.assertEqual(changed.fixed_ttc, original_cost)
+
+    def test_clock_reversal_preserves_fixed_journal_and_old_rates(self):
+        ledger = Ledger(RATES)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        ledger.accrue_fixed(T0 + timedelta(hours=1), "Europe/Paris")
+        before = ledger.snapshot()
+        ledger.accrue_fixed(T0, "UTC")
+        self.assertEqual(ledger.snapshot(), before)
+
+    def test_fixed_journal_records_calendar_changes_instead_of_repricing(self):
+        ledger = Ledger(RATES)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        ledger.accrue_fixed(T0 + timedelta(hours=1), "Europe/Paris")
+        ledger.accrue_fixed(T0 + timedelta(hours=2), "UTC")
+        history = ledger.subscription_snapshot()
+        self.assertEqual([item["time_zone"] for item in history["intervals"]], ["Europe/Paris", "UTC"])
+        self.assertEqual(history["open_tail"]["time_zone"], "UTC")
+
+    def test_corrupt_fixed_journal_blocks_restore_without_touching_original_snapshot(self):
+        ledger = Ledger(RATES)
+        ledger.accrue_fixed(T0, "Europe/Paris")
+        ledger.accrue_fixed(T0 + timedelta(hours=1), "Europe/Paris")
+        saved = ledger.snapshot()
+        saved["fixed_history"]["intervals"][0]["end"] = (T0 + timedelta(hours=2)).isoformat()
+        original = json.loads(json.dumps(saved))
+        with self.assertRaises(ValueError):
+            Ledger(RATES, saved)
+        self.assertEqual(saved, original)
+
     def test_naive_timestamps_are_rejected(self):
         naive = datetime(2026, 12, 7)
         with self.assertRaises(ValueError):

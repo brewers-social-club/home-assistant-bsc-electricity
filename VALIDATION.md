@@ -1,6 +1,19 @@
-# Validation — 8 décembre 2026
+# Validation — 9 décembre 2026
 
-## Version 0.4.1
+## Version 0.5.0
+
+- **182 tests Python isolés réussis**, dont 21 tests du journal/prorata d'abonnement et 12 tests de raccordement aux vues. Les formules et montants cumulés existants sont conservés.
+- **72 tests réussis avec Home Assistant 2026.12.0**, dont 20 tests de l'API des périodes et les 12 tests du chargement de la carte. Les droits de lecture de l'abonnement sont contrôlés avant la copie du journal et après les traitements asynchrones.
+- **24 tests JavaScript réussis** : total avec abonnement par défaut, série distincte, sous-total de consommation inchangé, abonnement seul si la consommation manque, distinction zéro/null, périodes futures/non suivies et option de consommation seule.
+- Le scénario **Chromium** passe sur téléphone/ordinateur, en clair/sombre et dans les trois vues. Les captures ont été relues : l'abonnement et le total combiné apparaissent ensemble dans le tableau, y compris sur téléphone. Les scénarios de remplacement du registre frontend et de doubles imports restent valides.
+- Prorata vérifié pour les mois de longueur différente, février bissextile, les jours de 23/25 heures, les frontières de mois et changements de prix en cours d'heure. Les trois vues s'arrêtent à la dernière heure terminée à :06.
+- Migration vérifiée : anciens cumuls intacts, historique antérieur au journal indisponible, vrai début d'abonnement indépendant d'un ancien relevé TIC, reprise après redémarrage avec l'ancien montant pour l'intervalle écoulé.
+- Les requêtes utilisent des copies indépendantes et ne modifient pas le cumul. Les montants non représentables restent indisponibles et ne deviennent ni zéro ni `Infinity`.
+- La matrice GitHub Actions est configurée pour Home Assistant 2026.11.0 et 2026.12.0, les validations HACS/hassfest et les scénarios navigateur.
+
+Les tests utilisent les composants Home Assistant et un serveur HTTP réel pour la carte, mais n'accèdent pas à l'instance ou au compteur du local. Les scénarios navigateur utilisent des données de démonstration ; ils ne prouvent pas que l'historique ancien d'un utilisateur est complet.
+
+## Version 0.4.1 — validation locale du correctif ensuite inclus en 0.5.0
 
 - **140 tests Python isolés réussis** ; aucun changement du moteur de calcul.
 - **61 tests réussis avec Home Assistant 2026.12.0**, dont **12 tests de chargement de la carte**. Les véritables collections Lovelace vérifient l'enregistrement, la reprise de données persistées dans un nouvel objet simulant un redémarrage, la mise à jour de version, le dédoublonnage limité à notre URL, les appels concurrents, le rechargement, les ressources YAML intactes et la reprise après échec.

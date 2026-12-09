@@ -168,6 +168,99 @@ test('inconsistent equipment totals show the independent general meter', () => {
   assert.equal(input.unallocated_cost, -0.1);
 });
 
+test('subscription is a separate stack and never changes equipment or unallocated consumption', () => {
+  const env = environment();
+  const input = hour({ subscription_cost: 0.05, subscription_status: 'ok', bill_cost: 0.35, bill_status: 'ok' });
+  const before = JSON.stringify(input);
+  assert.equal(env.evaluate('bscDisplayCost(input, true)', input), 0.35);
+  assert.deepEqual(env.evaluate('bscDisplaySegments(input, true)', input).map((part) => [part.id, part.cost]), [
+    ['__subscription', 0.05], ['sensor.fridge', 0.1], ['__unallocated', 0.2],
+  ]);
+  assert.equal(env.evaluate('bscDisplayCost(input, false)', input), 0.3);
+  assert.deepEqual(env.evaluate('bscDisplaySegments(input, false)', input).map((part) => part.cost), [0.1, 0.2]);
+  assert.equal(JSON.stringify(input), before);
+});
+
+test('subscription-only closed hours stay visible and clearly partial when consumption is missing', () => {
+  const env = environment();
+  const input = hour({
+    status: 'missing_data', total_cost: null, total_energy_kwh: null, devices: [], unallocated_cost: null,
+    subscription_cost: 0.05, subscription_status: 'ok', bill_cost: 0.05, bill_status: 'partial',
+  });
+  assert.equal(env.evaluate('bscDisplayCost(input, true)', input), 0.05);
+  assert.equal(env.evaluate('bscDisplayCost(input, false)', input), null);
+  assert.equal(env.evaluate('bscDisplayPartial(input, true)', input), true);
+  assert.deepEqual(env.evaluate('bscDisplaySegments(input, true)', input).map((part) => part.id), ['__subscription']);
+  const card = new env.Card();
+  const chart = card._chartMarkup([input]);
+  const detail = card._detailMarkup(input, {});
+  assert.match(chart, /data-series="__subscription"/);
+  assert.match(chart, /partial-outline/);
+  assert.match(detail, /Consommation indisponible.*Seul l’abonnement connu/s);
+  assert.match(detail, /Total connu/);
+  assert.match(detail, /class="subscription-row"[\s\S]*?<td>—<\/td><td>0,05/);
+});
+
+test('zero subscription is known while missing and pretracking subscription stay null', () => {
+  const env = environment();
+  const zero = hour({ subscription_cost: 0, subscription_status: 'ok', bill_cost: 0.3, bill_status: 'ok' });
+  assert.equal(env.evaluate('bscSubscriptionCost(input)', zero), 0);
+  assert.equal(env.evaluate('bscDisplayPartial(input, true)', zero), false);
+  for (const status of ['missing_data', 'not_tracked']) {
+    const input = hour({ subscription_cost: null, subscription_status: status, bill_cost: 0.3, bill_status: 'partial' });
+    assert.equal(env.evaluate('bscSubscriptionCost(input)', input), null);
+    assert.equal(env.evaluate('bscDisplayCost(input, true)', input), 0.3);
+    assert.equal(env.evaluate('bscDisplayPartial(input, true)', input), true);
+    const detail = new env.Card()._detailMarkup(input, {});
+    assert.match(detail, /class="subscription-row"[\s\S]*?<td>—<\/td><td>—<\/td>/);
+  }
+});
+
+test('future and wholly untracked amounts do not become zero or display a fabricated bill', () => {
+  const env = environment();
+  for (const status of ['future', 'not_tracked', 'missing_data']) {
+    const input = hour({
+      status: 'future', total_cost: null, subscription_cost: null, subscription_status: status,
+      bill_cost: null, bill_status: status,
+    });
+    assert.equal(env.evaluate('bscDisplayCost(input, true)', input), null);
+    assert.deepEqual(env.evaluate('bscDisplaySegments(input, true)', input), []);
+  }
+  const response = {
+    generated_at: '2026-12-07T01:00:00+01:00',
+    buckets: [hour({ subscription_cost: 0.05, subscription_status: 'ok', bill_cost: 0.35, bill_status: 'ok' })],
+  };
+  assert.deepEqual(env.evaluate("bscDisplayBuckets(input, 'hour')", response), [], 'current hour is still excluded');
+});
+
+test('card subscription opt-out is boolean, defaults on, and keeps consumption-only tables', () => {
+  const env = environment();
+  const card = new env.Card();
+  card._render = () => {};
+  card.setConfig({});
+  assert.equal(card._includesSubscription(), true);
+  card.setConfig({ include_subscription: false });
+  assert.equal(card._includesSubscription(), false);
+  const input = hour({ subscription_cost: 0.05, subscription_status: 'ok', bill_cost: 0.35, bill_status: 'ok' });
+  assert.doesNotMatch(card._tableMarkup(input, {}), /Abonnement/);
+  assert.doesNotMatch(card._chartMarkup([input]), /__subscription/);
+  assert.throws(() => card.setConfig({ include_subscription: 'false' }), /include_subscription/);
+});
+
+test('range summary displays the backend bill and subscription coverage independently of consumption', () => {
+  const env = environment();
+  const card = new env.Card();
+  const summary = hour({
+    status: 'partial', total_cost: 9, total_energy_kwh: 36,
+    subscription_cost: 1, subscription_status: 'partial', bill_cost: 10, bill_status: 'partial',
+    subscription_coverage: { expected_seconds: 86400, known_seconds: 43200, missing_seconds: 21600, not_tracked_seconds: 21600 },
+  });
+  const markup = card._summaryMarkup({ summary });
+  assert.match(markup, /12 h couvertes.*6 h sans historique.*6 h avant le suivi/);
+  assert.match(markup, /class="total-row"[\s\S]*?10,00/);
+  assert.match(markup, /class="subscription-row"[\s\S]*?1,00/);
+});
+
 test('labels are escaped and repeated DST hours retain their distinct offsets', () => {
   const env = environment();
   const unsafe = '<img src=x onerror="alert(1)"> & \'test\'';
@@ -270,7 +363,7 @@ test('equipment range totals use backend summary values and retain partial cover
   const html = card._summaryMarkup({
     devices: [{ id: 'sensor.fridge', name: 'Fridge' }],
     summary: {
-      total_cost: 99, total_energy_kwh: 400, in_progress: true,
+      status: 'partial', total_cost: 99, total_energy_kwh: 400, in_progress: true,
       devices: [{
         id: 'sensor.fridge', name: 'Fridge', status: 'partial', energy_kwh: 180, cost: 42,
         coverage: { counted_hours: 20, completed_hours: 24, missing_hours: 4 },
@@ -291,11 +384,11 @@ test('inconsistent range totals expose the signed remainder and possible cancell
   card._aggregation = 'day';
   const html = card._summaryMarkup({
     summary: {
-      total_cost: 10, total_energy_kwh: 40, devices: [],
+      status: 'ok', total_cost: 10, total_energy_kwh: 40, devices: [],
       breakdown_status: 'inconsistent', unallocated_cost: -1.25, unallocated_energy_kwh: -5,
     },
   });
-  assert.match(html, /Écart non attribué sur la période/);
+  assert.match(html, /Écart non attribué sur la consommation/);
   assert.match(html, /-1,25/);
   assert.match(html, /-5,000/);
   assert.match(html, /même s’ils se compensent/);

@@ -310,5 +310,151 @@ class CalendarTests(unittest.TestCase):
                     aggregate(aggregation, [], date=date, now=now)
 
 
+def fixed_snapshot(start, monthly="744", *, legacy=False):
+    stamp = start.isoformat()
+    return {
+        "version": 1,
+        "true_start": None if legacy else stamp,
+        "known_from": stamp, "recorded_until": stamp,
+        "time_zone": "Europe/Paris", "intervals": [],
+        "open_tail": {
+            "start": stamp, "time_zone": "Europe/Paris",
+            "monthly_htt": monthly, "monthly_ttc": monthly,
+        },
+    }
+
+
+class SubscriptionViewTests(unittest.TestCase):
+    def test_bill_adds_fixed_fee_without_changing_equipment_or_remainder(self):
+        now = START + timedelta(hours=1)
+        source = hour(START, cost=2, energy=4, devices=[equipment(DEVICE["id"], 1, 0.5)])
+        source["unallocated_cost"], source["unallocated_energy_kwh"] = 1.5, 3
+        original = aggregate("hour", [source], [DEVICE], now=now)
+        saved = deepcopy(original)
+        snapshot = fixed_snapshot(START)
+        saved_snapshot = deepcopy(snapshot)
+        result = periods.add_subscription_costs(original, now, snapshot)
+        bucket = result["buckets"][0]
+        self.assertEqual(bucket["total_cost"], 2)
+        self.assertEqual(bucket["subscription_cost"], 1)
+        self.assertEqual(bucket["bill_cost"], 3)
+        self.assertEqual(bucket["bill_status"], "ok")
+        self.assertEqual(bucket["devices"][0]["cost"], 0.5)
+        self.assertEqual(bucket["unallocated_cost"], 1.5)
+        self.assertEqual(bucket["total_energy_kwh"], 4)
+        self.assertEqual(original, saved)
+        self.assertEqual(snapshot, saved_snapshot)
+
+    def test_known_subscription_survives_missing_consumption_as_partial_subtotal(self):
+        now = START + timedelta(days=1)
+        result = periods.add_subscription_costs(aggregate("day", [], now=now), now, fixed_snapshot(START))
+        day = result["buckets"][7]
+        self.assertIsNone(day["total_cost"])
+        self.assertIsNone(day["unallocated_cost"])
+        self.assertEqual(day["subscription_cost"], 24)
+        self.assertEqual(day["subscription_status"], "ok")
+        self.assertEqual(day["bill_cost"], 24)
+        self.assertEqual(day["bill_status"], "partial")
+
+    def test_current_hour_and_future_days_are_not_charged(self):
+        now = START + timedelta(hours=1, minutes=59)
+        result = periods.add_subscription_costs(aggregate("day", [], now=now), now, fixed_snapshot(START))
+        day, future = result["buckets"][7:9]
+        self.assertEqual(day["subscription_cost"], 1)
+        self.assertEqual(day["subscription_coverage"]["known_seconds"], 3600)
+        self.assertEqual(result["subscription"]["counted_until"], (START + timedelta(hours=1)).isoformat())
+        self.assertIsNone(future["subscription_cost"])
+        self.assertIsNone(future["bill_cost"])
+        self.assertEqual(future["bill_status"], "future")
+
+    def test_before_real_tracking_is_not_a_zero_cost_bill(self):
+        now = START + timedelta(hours=1)
+        result = periods.add_subscription_costs(aggregate("day", [], now=now), now, fixed_snapshot(START))
+        first = result["buckets"][0]
+        self.assertIsNone(first["subscription_cost"])
+        self.assertIsNone(first["bill_cost"])
+        self.assertEqual(first["bill_status"], "not_tracked")
+        self.assertEqual(first["subscription_coverage"]["not_tracked_seconds"], 86400)
+
+    def test_legacy_period_keeps_known_consumption_without_inventing_fixed_history(self):
+        now = START + timedelta(hours=2)
+        analyzed = aggregate("hour", [hour(START), hour(START + timedelta(hours=1))], now=now)
+        result = periods.add_subscription_costs(analyzed, now, fixed_snapshot(START + timedelta(hours=1), legacy=True))
+        first, second = result["buckets"]
+        self.assertIsNone(first["subscription_cost"])
+        self.assertEqual(first["bill_cost"], 0.2)
+        self.assertEqual(first["bill_status"], "partial")
+        self.assertEqual(second["subscription_cost"], 1)
+        self.assertEqual(second["bill_status"], "ok")
+        self.assertFalse(result["subscription"]["history_complete"])
+        self.assertIsNone(result["subscription"]["tracking_started_at"])
+        self.assertTrue(any("ancien cumul" in message for message in result["warnings"]))
+
+    def test_unavailable_subscription_does_not_expose_metadata_or_turn_into_zero(self):
+        now = START + timedelta(hours=1)
+        result = periods.add_subscription_costs(aggregate("hour", [hour(START)], now=now), now, None)
+        bucket = result["buckets"][0]
+        self.assertIsNone(bucket["subscription_cost"])
+        self.assertEqual(bucket["subscription_status"], "missing_data")
+        self.assertEqual(bucket["bill_cost"], 0.2)
+        self.assertEqual(bucket["bill_status"], "partial")
+        self.assertFalse(result["subscription"]["available"])
+        self.assertIsNone(result["subscription"]["known_since"])
+        self.assertIsNone(result["subscription"]["recorded_until"])
+
+    def test_daily_and_monthly_subtotals_reconcile_with_hourly_values(self):
+        now = START + timedelta(days=1)
+        rows = day_hours(DAY)
+        snapshot = fixed_snapshot(START)
+        results = {
+            aggregation: periods.add_subscription_costs(aggregate(aggregation, rows, now=now), now, snapshot)
+            for aggregation in ("hour", "day", "month")
+        }
+        for result in results.values():
+            self.assertAlmostEqual(result["summary"]["subscription_cost"], 24)
+            self.assertAlmostEqual(result["summary"]["bill_cost"], 28.8)
+            self.assertAlmostEqual(sum(bucket["bill_cost"] or 0 for bucket in result["buckets"]), 28.8)
+
+    def test_dst_days_count_23_or_25_real_hours(self):
+        for day, expected, monthly in [("2026-03-29", 23, "743"), ("2026-10-25", 25, "745")]:
+            with self.subTest(day=day):
+                start, end = periods.day_bounds(day)
+                analyzed = aggregate("hour", day_hours(day), date=day, now=end)
+                result = periods.add_subscription_costs(analyzed, end, fixed_snapshot(start, monthly))
+                self.assertEqual(len(result["buckets"]), expected)
+                self.assertEqual(result["summary"]["subscription_cost"], expected)
+                self.assertEqual(result["summary"]["subscription_coverage"]["known_seconds"], expected * 3600)
+
+    def test_first_six_minutes_keep_the_previous_completed_hour_cutoff(self):
+        now = datetime(2026, 12, 9, 0, 4, tzinfo=PARIS)
+        result = periods.add_subscription_costs(aggregate("day", [], now=now), now, fixed_snapshot(START))
+        self.assertEqual(result["buckets"][7]["subscription_cost"], 23)
+        self.assertEqual(result["buckets"][8]["subscription_status"], "future")
+
+    def test_zero_rate_is_a_real_zero_fixed_component(self):
+        now = START + timedelta(hours=1)
+        result = periods.add_subscription_costs(aggregate("hour", [hour(START, cost=0, energy=0)], now=now), now, fixed_snapshot(START, "0"))
+        bucket = result["buckets"][0]
+        self.assertEqual(bucket["subscription_cost"], 0)
+        self.assertEqual(bucket["bill_cost"], 0)
+        self.assertEqual(bucket["bill_status"], "ok")
+
+    def test_future_scope_has_no_counted_until_timestamp(self):
+        now = START - timedelta(days=1)
+        result = periods.add_subscription_costs(aggregate("hour", [], now=now), now, fixed_snapshot(START))
+        self.assertIsNone(result["subscription"]["counted_until"])
+        self.assertIsNone(result["summary"]["bill_cost"])
+        self.assertEqual(result["summary"]["bill_status"], "future")
+
+    def test_unrepresentable_combined_total_cannot_be_marked_complete(self):
+        now = START + timedelta(hours=1)
+        analyzed = aggregate("hour", [hour(START, cost=1e308)], now=now)
+        result = periods.add_subscription_costs(analyzed, now, fixed_snapshot(START, "7.44e310"))
+        bucket = result["buckets"][0]
+        self.assertEqual(bucket["subscription_cost"], 1e308)
+        self.assertIsNone(bucket["bill_cost"])
+        self.assertEqual(bucket["bill_status"], "missing_data")
+
+
 if __name__ == "__main__":
     unittest.main()

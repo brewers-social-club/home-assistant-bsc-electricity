@@ -3,6 +3,7 @@
 const BSC_CARD_TAG = 'bsc-electricity-hourly-card';
 const BSC_ZONE = 'Europe/Paris';
 const BSC_VIEWS = { hourly: 'hour', daily: 'day', monthly: 'month' };
+const BSC_SUBSCRIPTION_COLOR = '#c65375';
 const BSC_PALETTE = [
   '#5687dc', '#ab70c8', '#35a3a4', '#d47c68', '#8e9c48', '#bd6b94',
   '#6495a8', '#bd934d', '#8085c9', '#51a887', '#b57c4d', '#9c84a1',
@@ -11,6 +12,7 @@ const BSC_STATUS = {
   ok: 'Disponible',
   partial: 'Total partiel',
   future: 'À venir',
+  not_tracked: 'Avant le début du suivi',
   missing_data: 'Relevés manquants',
   boundary_uncertain: 'Mesure indisponible à la limite du créneau',
   mixed_tariff: 'Changement de tarif pendant le créneau',
@@ -143,11 +145,12 @@ function bscPartial(record) {
     || Boolean(record.coverage && record.coverage.missing_hours > 0);
 }
 
-function bscBucketState(record) {
+function bscBucketState(record, includeSubscription = false) {
   if (record.status === 'future') return 'À venir';
   if (record.in_progress) return 'En cours';
-  if (record.status === 'partial') return 'Partiel';
-  if (!bscUsable(record)) return 'Sans données';
+  if (bscNumber(bscDisplayCost(record, includeSubscription))
+    && bscDisplayPartial(record, includeSubscription)) return 'Partiel';
+  if (!bscNumber(bscDisplayCost(record, includeSubscription))) return 'Sans données';
   return 'Complet';
 }
 
@@ -195,6 +198,56 @@ function bscUsable(hour) {
     && bscNumber(hour.total_cost) && hour.total_cost >= 0;
 }
 
+function bscSubscriptionCost(record) {
+  return record.status !== 'future'
+    && ['ok', 'partial'].includes(record.subscription_status)
+    && bscNumber(record.subscription_cost) && record.subscription_cost >= 0
+    ? record.subscription_cost : null;
+}
+
+function bscDisplayCost(record, includeSubscription = false) {
+  if (record.status === 'future') return null;
+  if (!includeSubscription) return bscUsable(record) ? record.total_cost : null;
+  if (Object.hasOwn(record, 'bill_cost')) {
+    return ['ok', 'partial'].includes(record.bill_status)
+      && bscNumber(record.bill_cost) && record.bill_cost >= 0 ? record.bill_cost : null;
+  }
+  // An older response can still show its known consumption. Never derive a fee
+  // from today's rate or turn a missing subscription amount into zero.
+  const amounts = [bscUsable(record) ? record.total_cost : null, bscSubscriptionCost(record)]
+    .filter(bscNumber);
+  return amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
+}
+
+function bscDisplayPartial(record, includeSubscription = false) {
+  if (!includeSubscription) return bscPartial(record);
+  return bscPartial(record) || record.bill_status !== 'ok';
+}
+
+function bscSubscriptionCoverageText(record) {
+  const coverage = record.subscription_coverage;
+  if (!coverage) return '';
+  const duration = (seconds) => new Intl.NumberFormat('fr-FR', {
+    maximumFractionDigits: 3,
+  }).format(seconds / 3600) + ' h';
+  const parts = [];
+  if (bscNumber(coverage.known_seconds)) parts.push(duration(coverage.known_seconds) + ' couvertes');
+  if (coverage.missing_seconds > 0) parts.push(duration(coverage.missing_seconds) + ' sans historique');
+  if (coverage.not_tracked_seconds > 0) parts.push(duration(coverage.not_tracked_seconds) + ' avant le suivi');
+  return parts.length ? 'Abonnement : ' + parts.join(' · ') : '';
+}
+
+function bscSubscriptionNote(record) {
+  const notes = {
+    ok: 'Prorata du temps couvert',
+    partial: 'Prorata partiel',
+    missing_data: 'Historique d’abonnement indisponible',
+    not_tracked: 'Avant le début du suivi',
+    future: 'À venir',
+  };
+  return notes[record.subscription_status] || notes.missing_data;
+}
+
 function bscDisplayBuckets(data, aggregation) {
   const buckets = Array.isArray(data.buckets) ? data.buckets : Array.isArray(data.hours) ? data.hours : [];
   if (aggregation === 'hour') return bscClosedHours({ ...data, hours: buckets });
@@ -205,9 +258,9 @@ function bscDisplayBuckets(data, aggregation) {
   });
 }
 
-function bscDefaultIndex(buckets) {
+function bscDefaultIndex(buckets, includeSubscription = false) {
   for (let index = buckets.length - 1; index >= 0; index -= 1) {
-    if (bscUsable(buckets[index])) return index;
+    if (bscNumber(bscDisplayCost(buckets[index], includeSubscription))) return index;
   }
   for (let index = buckets.length - 1; index >= 0; index -= 1) {
     if (buckets[index].status !== 'future') return index;
@@ -251,6 +304,18 @@ function bscSegments(hour) {
   return segments;
 }
 
+function bscDisplaySegments(hour, includeSubscription = false) {
+  if (!bscNumber(bscDisplayCost(hour, includeSubscription))) return [];
+  const segments = bscSegments(hour);
+  const subscription = includeSubscription ? bscSubscriptionCost(hour) : null;
+  if (subscription > 0) {
+    segments.unshift({
+      id: '__subscription', name: 'Abonnement', cost: subscription, color: BSC_SUBSCRIPTION_COLOR,
+    });
+  }
+  return segments;
+}
+
 const BSC_STYLES = [
   ':host{display:block;color:var(--primary-text-color,#20252c);font-family:var(--paper-font-body1_-_font-family,Roboto,Arial,sans-serif)}',
   '*{box-sizing:border-box}ha-card{display:block;overflow:hidden;padding:20px 0 0;background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,16px)}',
@@ -266,12 +331,14 @@ const BSC_STYLES = [
   '.range-equipment{margin:6px 20px 18px;padding:12px 0;border-top:1px solid var(--divider-color,#dce0e5);border-bottom:1px solid var(--divider-color,#dce0e5);font-size:13px}.range-equipment>summary{cursor:pointer;font-weight:500}.range-equipment .table-scroll{margin-top:12px}.range-equipment .detail-meta{margin-top:10px}',
   '.tariff-breakdown{font-size:12px;line-height:1.5;margin-top:14px}.tariff-breakdown>summary{cursor:pointer;color:var(--secondary-text-color,#666)}',
   '.summary{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:20px}.amount{font-size:32px;line-height:1.2;font-weight:600;letter-spacing:-.7px}.summary-label{margin-top:4px;color:var(--secondary-text-color,#666);font-size:12px;line-height:1.45}.hour-count{font-size:12px;color:var(--secondary-text-color,#666);text-align:right;padding-bottom:3px}',
+  '.summary-components{display:flex;flex-wrap:wrap;gap:3px 14px;margin-top:7px;font-size:12px;color:var(--secondary-text-color,#666);line-height:1.5}.subscription-row .swatch{background:' + BSC_SUBSCRIPTION_COLOR + '}.consumption-row{font-weight:500}',
+  'tfoot{position:sticky;bottom:0;background:var(--ha-card-background,var(--card-background-color,#fff));box-shadow:0 -1px 0 var(--divider-color,#dce0e5)}',
   '.notes{font-size:12px;line-height:1.55;color:var(--secondary-text-color,#666);margin-top:14px;margin-bottom:12px}.notes strong{font-weight:500}',
   '.tariff-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;margin-top:12px}.legend-item{display:inline-flex;align-items:center;gap:6px}.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;flex-shrink:0}.hc-swatch{background:#239b70}.hp-swatch{background:#d58b23}.gap-swatch{border:1px dashed var(--secondary-text-color,#777);background:transparent}',
   '.chart-scroll{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;margin-top:5px;padding:0 6px;scrollbar-width:thin}.chart{display:block;max-width:none}.grid-line{stroke:var(--divider-color,#dce0e5);stroke-width:1;stroke-dasharray:3 4}.axis-label,.hour-label{fill:var(--secondary-text-color,#68727e);font-family:inherit;font-size:10px}.hour{cursor:pointer;outline:none}.hit-area{fill:transparent}.selected-outline{fill:none;stroke:transparent;stroke-width:2}.hour.is-selected .selected-outline,.hour:focus .selected-outline{stroke:var(--primary-color,#168bd2)}.hour:hover .hit-area{fill:var(--divider-color,rgba(0,0,0,.05))}.gap-mark{fill:none;stroke:var(--secondary-text-color,#87909b);stroke-dasharray:3 3;stroke-width:1}.zero-mark{stroke:var(--secondary-text-color,#87909b);stroke-width:2}',
   '.device-legend{display:flex;gap:8px 14px;flex-wrap:wrap;font-size:11px;line-height:1.45;margin-top:4px;margin-bottom:16px;max-height:76px;overflow:auto}.device-legend .legend-item{max-width:100%}.device-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}',
   '.detail{border-top:1px solid var(--divider-color,#dce0e5);padding-top:16px;padding-bottom:20px;min-height:110px}.detail-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.detail h3{margin:0;font-size:17px;font-weight:600}.tariff-chip{border-radius:6px;padding:4px 7px;font-size:12px;font-weight:600;white-space:nowrap}.tariff-chip.hc{background:rgba(35,155,112,.14);border:1px solid rgba(35,155,112,.5)}.tariff-chip.hp{background:rgba(213,139,35,.15);border:1px solid rgba(213,139,35,.5)}.tariff-chip.unknown{background:var(--divider-color,#ddd)}',
-  '.detail-meta{font-size:12px;line-height:1.6;color:var(--secondary-text-color,#666);margin-top:6px}.detail-price{margin-top:8px;font-size:13px}.table-scroll{overflow:auto;max-height:340px;margin-top:14px}table{width:100%;border-collapse:collapse;table-layout:auto;font-size:12px}th{text-align:left;font-size:11px;color:var(--secondary-text-color,#666);font-weight:500;padding:0 0 8px}th:nth-child(n+2),td:nth-child(n+2){text-align:right;white-space:nowrap;padding-left:9px}td{padding:9px 0;border-top:1px solid var(--divider-color,#e4e6e8);vertical-align:top}.device-cell{display:flex;align-items:flex-start;gap:7px;line-height:1.4}.device-cell .swatch{margin-top:3px}.small{display:block;font-size:10px;color:var(--secondary-text-color,#666);margin-top:2px}.total-row{font-weight:600}.unavailable{color:var(--secondary-text-color,#666)}',
+  '.detail-meta{font-size:12px;line-height:1.6;color:var(--secondary-text-color,#666);margin-top:6px}.detail-price{margin-top:8px;font-size:13px}.table-scroll{overflow:auto;max-height:430px;margin-top:14px}table{width:100%;border-collapse:collapse;table-layout:auto;font-size:12px}th{text-align:left;font-size:11px;color:var(--secondary-text-color,#666);font-weight:500;padding:0 0 8px}th:nth-child(n+2),td:nth-child(n+2){text-align:right;white-space:nowrap;padding-left:9px}td{padding:9px 0;border-top:1px solid var(--divider-color,#e4e6e8);vertical-align:top}.device-cell{display:flex;align-items:flex-start;gap:7px;line-height:1.4}.device-cell .swatch{margin-top:3px}.small{display:block;font-size:10px;color:var(--secondary-text-color,#666);margin-top:2px}.total-row{font-weight:600}.unavailable{color:var(--secondary-text-color,#666)}',
   '.message{margin:16px 20px 20px;padding:16px;border-radius:10px;background:var(--secondary-background-color,#f3f5f7);font-size:13px;line-height:1.6}.message h3{margin:0 0 6px;font-size:15px}.message p{margin:0}.alert{border-left:3px solid #d58b23;background:rgba(213,139,35,.10);padding:10px 12px;border-radius:5px;margin-top:12px;font-size:12px;line-height:1.55}.error{border-left:3px solid var(--error-color,#db4437)}',
   '.entry-picker{margin-top:16px;font-size:13px}.entry-picker label{display:block;margin-bottom:6px}.entry-picker select{width:100%;padding:10px;border:1px solid var(--divider-color,#ccc);border-radius:8px;background:var(--card-background-color,#fff)}',
   '.warnings{margin-top:0;margin-bottom:16px;font-size:12px;color:var(--secondary-text-color,#666);line-height:1.55}.warnings summary{cursor:pointer}.warnings ul{padding-left:18px;margin-bottom:0}.loading-line{height:2px;background:var(--divider-color,#ddd);overflow:hidden;margin-top:12px}.loading-line:after{content:"";display:block;width:35%;height:100%;background:var(--primary-color,#168bd2);animation:bsc-loading 1.2s ease-in-out infinite}@keyframes bsc-loading{from{transform:translateX(-100%)}to{transform:translateX(400%)}}',
@@ -337,7 +404,10 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
     if (config.view !== undefined && !Object.hasOwn(BSC_VIEWS, config.view)) {
       throw new Error('view doit être hourly, daily ou monthly.');
     }
-    this._config = { ...config, devices };
+    if (config.include_subscription !== undefined && typeof config.include_subscription !== 'boolean') {
+      throw new Error('include_subscription doit être true ou false.');
+    }
+    this._config = { ...config, devices, include_subscription: config.include_subscription !== false };
     this._aggregation = BSC_VIEWS[config.view || 'hourly'];
     this._entryId = typeof config.entry_id === 'string' && config.entry_id ? config.entry_id : null;
     this._invalidate();
@@ -350,6 +420,8 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
   }
 
   get hass() { return this._hass; }
+
+  _includesSubscription() { return !this._config || this._config.include_subscription !== false; }
 
   getCardSize() { return 9; }
 
@@ -436,7 +508,7 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
       if (Array.isArray(response.entries)) this._entries = response.entries;
       this._hours = bscDisplayBuckets(response, this._aggregation);
       if (this._selected < 0 || this._selected >= this._hours.length) {
-        this._selected = bscDefaultIndex(this._hours);
+        this._selected = bscDefaultIndex(this._hours, this._includesSubscription());
       }
     } catch (error) {
       if (generation === this._generation && key === this._key() && this.isConnected) {
@@ -546,6 +618,8 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
 
   _chartMarkup(hours) {
     const hourly = this._aggregation === 'hour';
+    const includeSubscription = this._includesSubscription();
+    const costFor = (hour) => bscDisplayCost(hour, includeSubscription);
     const width = Math.max(300, (this._width || this.getBoundingClientRect().width || 620) - 12,
       hours.length * (this._aggregation === 'month' ? 39 : 25) + 58);
     const left = 48;
@@ -555,7 +629,7 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
     const bottom = plotTop + plotHeight;
     const slot = (width - left - right) / Math.max(1, hours.length);
     const barWidth = Math.min(30, Math.max(10, slot - 7));
-    const maximum = Math.max(0, ...hours.filter(bscUsable).map((hour) => hour.total_cost));
+    const maximum = Math.max(0, ...hours.map(costFor).filter(bscNumber));
     const magnitude = maximum > 0 ? Math.pow(10, Math.floor(Math.log10(maximum))) : 0.01;
     const ceiling = maximum > 0 ? Math.ceil(maximum / magnitude * 2) * magnitude / 2 : 0.01;
     const html = ['<svg class="chart" width="' + width + '" height="253" viewBox="0 0 '
@@ -575,11 +649,13 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
     hours.forEach((hour, index) => {
       const x = left + index * slot + (slot - barWidth) / 2;
       const center = left + (index + 0.5) * slot;
-      const valid = bscUsable(hour);
+      const cost = costFor(hour);
+      const valid = bscNumber(cost);
       const tariff = bscTariff(hour.period);
       const description = bscBucketLabel(hour, this._aggregation, false) + ', '
-        + (hourly ? tariff[1] : bscBucketState(hour)) + ', '
-        + (valid ? bscMoney(hour.total_cost, true) : bscIssue(hour.status));
+        + (hourly ? tariff[1] : bscBucketState(hour, includeSubscription)) + ', '
+        + (valid ? bscMoney(cost, true) : bscIssue(hour.status))
+        + (valid && bscDisplayPartial(hour, includeSubscription) ? ', total partiel' : '');
       html.push('<g class="hour' + (index === this._selected ? ' is-selected' : '')
         + '" data-hour="' + index + '" data-bucket="' + index
         + '" tabindex="' + (index === this._selected ? '0' : '-1')
@@ -589,18 +665,18 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
         + slot + '" height="209" rx="4"></rect>');
       if (valid) {
         let level = bottom;
-        for (const segment of bscSegments(hour)) {
+        for (const segment of bscDisplaySegments(hour, includeSubscription)) {
           const height = Math.max(0, segment.cost / ceiling * plotHeight);
           level -= height;
-          html.push('<rect x="' + x + '" y="' + level + '" width="' + barWidth
+          html.push('<rect data-series="' + bscEscape(segment.id) + '" x="' + x + '" y="' + level + '" width="' + barWidth
             + '" height="' + height + '" fill="' + segment.color + '"></rect>');
         }
-        if (hour.total_cost === 0) {
+        if (cost === 0) {
           html.push('<line class="zero-mark" x1="' + x + '" x2="' + (x + barWidth)
             + '" y1="' + bottom + '" y2="' + bottom + '"></line>');
         }
-        if (!hourly && bscPartial(hour)) {
-          const height = Math.max(4, hour.total_cost / ceiling * plotHeight);
+        if (bscDisplayPartial(hour, includeSubscription)) {
+          const height = Math.max(4, cost / ceiling * plotHeight);
           html.push('<rect class="partial-outline" x="' + (x - 1) + '" y="' + (bottom - height - 1)
             + '" width="' + (barWidth + 2) + '" height="' + (height + 2) + '" rx="2"></rect>');
         }
@@ -630,9 +706,13 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
 
   _legendMarkup(hours, data) {
     const visible = new Map();
-    hours.forEach((hour) => bscSegments(hour).forEach((segment) => {
+    const includeSubscription = this._includesSubscription();
+    hours.forEach((hour) => bscDisplaySegments(hour, includeSubscription).forEach((segment) => {
       visible.set(segment.id, segment);
     }));
+    if (includeSubscription && hours.some((hour) => bscNumber(bscSubscriptionCost(hour)))) {
+      visible.set('__subscription', { id: '__subscription', name: 'Abonnement', color: BSC_SUBSCRIPTION_COLOR });
+    }
     if (!visible.size && Array.isArray(data.devices)) {
       data.devices.forEach((device) => visible.set(device.id, {
         id: device.id, name: device.name || device.id, color: bscColor(device.id),
@@ -644,6 +724,8 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
   }
 
   _tableMarkup(hour, data) {
+    const includeSubscription = this._includesSubscription();
+    const consumptionAvailable = bscUsable(hour);
     const devices = Array.isArray(hour.devices) ? hour.devices : [];
     const metadata = Array.isArray(data.devices) ? data.devices : [];
     const parents = new Set(metadata.map((device) => device.parent_id).filter(Boolean));
@@ -671,16 +753,29 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
         + '</span></span></td><td>' + (available ? bscEscape(bscQuantity(device.energy_kwh, 3)) : '—')
         + '</td><td>' + (available ? bscEscape(bscMoney(device.cost, true)) : '—') + '</td></tr>';
     });
-    if (hour.breakdown_status !== 'inconsistent' && bscNumber(hour.unallocated_cost)) {
+    if (consumptionAvailable && hour.breakdown_status !== 'inconsistent' && bscNumber(hour.unallocated_cost)) {
       rows.push('<tr><td><span class="device-cell"><span class="swatch" style="background:#9299a3"></span>'
         + '<span>Non attribué</span></span></td><td>' + bscEscape(bscQuantity(hour.unallocated_energy_kwh, 3))
         + '</td><td>' + bscEscape(bscMoney(hour.unallocated_cost, true)) + '</td></tr>');
     }
-    rows.push('<tr class="total-row"><td>' + (bscPartial(hour) ? 'Total connu' : 'Total du compteur') + '</td><td>'
-      + bscEscape(bscQuantity(hour.total_energy_kwh, 3)) + '</td><td>'
-      + bscEscape(bscMoney(hour.total_cost, true)) + '</td></tr>');
-    return '<div class="table-scroll"><table><thead><tr><th>Équipement</th><th>kWh</th>'
-      + '<th>Coût TTC</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+    const energy = consumptionAvailable ? hour.total_energy_kwh : null;
+    if (includeSubscription) {
+      rows.push('<tr class="consumption-row"><td>Consommation'
+        + (!consumptionAvailable ? '<span class="small">Consommation indisponible</span>' : '')
+        + '</td><td>' + bscEscape(bscQuantity(energy, 3)) + '</td><td>'
+        + bscEscape(bscMoney(consumptionAvailable ? hour.total_cost : null, true)) + '</td></tr>');
+      rows.push('<tr class="subscription-row"><td><span class="device-cell"><span class="swatch"></span>'
+        + '<span>Abonnement<span class="small">' + bscEscape(bscSubscriptionNote(hour))
+        + '</span></span></span></td><td>—</td><td>'
+        + bscEscape(bscMoney(bscSubscriptionCost(hour), true)) + '</td></tr>');
+    }
+    const totalRow = '<tr class="total-row"><td>' + (bscDisplayPartial(hour, includeSubscription) ? 'Total connu'
+      : includeSubscription ? 'Total TTC' : 'Total du compteur') + '</td><td>'
+      + bscEscape(bscQuantity(energy, 3)) + '</td><td>'
+      + bscEscape(bscMoney(bscDisplayCost(hour, includeSubscription), true)) + '</td></tr>';
+    return '<div class="table-scroll"><table><thead><tr><th>' + (includeSubscription ? 'Poste' : 'Équipement')
+      + '</th><th>kWh</th>'
+      + '<th>Coût TTC</th></tr></thead><tbody>' + rows.join('') + '</tbody><tfoot>' + totalRow + '</tfoot></table></div>';
   }
 
   _summaryMarkup(data) {
@@ -688,7 +783,7 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
     const discrepancy = summary.breakdown_status === 'inconsistent'
       ? '<div class="alert">Les mesures des équipements présentent des écarts avec le compteur général.'
         + (bscNumber(summary.unallocated_cost)
-          ? ' Écart non attribué sur la période : ' + bscEscape(bscMoney(summary.unallocated_cost, true))
+          ? ' Écart non attribué sur la consommation : ' + bscEscape(bscMoney(summary.unallocated_cost, true))
             + (bscNumber(summary.unallocated_energy_kwh)
               ? ' (' + bscEscape(bscQuantity(summary.unallocated_energy_kwh, 3)) + ' kWh)' : '') + '.' : '')
         + ' Les écarts ponctuels restent signalés même s’ils se compensent sur la période.</div>'
@@ -696,17 +791,21 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
     return '<details class="range-equipment"' + (this._equipmentExpanded ? ' open' : '') + '>'
       + '<summary>Équipements sur la période</summary>'
       + '<div class="detail-meta">' + bscEscape(bscScopeLabel(this._date, this._aggregation))
-      + (bscCoverageText(summary) ? '<br>' + bscEscape(bscCoverageText(summary)) : '') + '</div>'
+      + (bscCoverageText(summary) ? '<br>' + bscEscape(bscCoverageText(summary)) : '')
+      + (this._includesSubscription() && bscSubscriptionCoverageText(summary)
+        ? '<br>' + bscEscape(bscSubscriptionCoverageText(summary)) : '') + '</div>'
       + this._tableMarkup(summary, data) + discrepancy + '</details>';
   }
 
   _detailMarkup(hour, data) {
     const hourly = this._aggregation === 'hour';
+    const includeSubscription = this._includesSubscription();
+    const available = bscNumber(bscDisplayCost(hour, includeSubscription));
     const tariff = bscTariff(hour.period);
     let html = '<div class="detail-heading"><h3>'
       + bscEscape(bscBucketLabel(hour, this._aggregation, false)) + '</h3>'
       + (hourly ? '<span class="tariff-chip ' + tariff[2] + '">' + bscEscape(hour.period || '—')
-        : '<span class="period-chip">' + bscEscape(bscBucketState(hour))) + '</span></div>';
+        : '<span class="period-chip">' + bscEscape(bscBucketState(hour, includeSubscription))) + '</span></div>';
     if (hourly) {
       html += '<div class="detail-meta">' + bscEscape(tariff[1])
         + '<br>' + bscEscape(BSC_ZONE + ' · ' + bscOffset(hour.start)
@@ -720,24 +819,35 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
         + ' → ' + formatter.format(new Date(hour.end))) + '<br>' + BSC_ZONE
         + (bscCoverageText(hour) ? '<br>' + bscEscape(bscCoverageText(hour)) : '') + '</div>';
     }
-    if (!bscUsable(hour)) {
+    if (!available) {
       return html + '<div class="alert">'
         + (hour.status === 'future' ? 'Cette période n’a pas encore commencé. Aucun montant n’est comptabilisé.'
           : 'Cette période n’est pas valorisée : ' + bscEscape(bscIssue(hour.status))
             + '. Les données manquantes ne sont pas comptées comme zéro.') + '</div>';
     }
-    if (hourly) {
-      html += '<div class="detail-price">Tarif : <strong>'
+    if (hourly && bscNumber(hour.unit_price)) {
+      html += '<div class="detail-price">Tarif de consommation : <strong>'
         + bscEscape(bscQuantity(hour.unit_price, 5)) + ' €/kWh TTC</strong></div>';
-    } else if (bscPartial(hour)) {
+    }
+    if (bscDisplayPartial(hour, includeSubscription)) {
       html += '<div class="detail-meta">Total partiel des heures terminées et disponibles, sans extrapolation.</div>';
     }
+    if (includeSubscription && !bscUsable(hour)) {
+      html += '<div class="alert consumption-gap">Consommation indisponible : '
+        + bscEscape(bscIssue(hour.status)) + '. Seul l’abonnement connu est affiché.</div>';
+    } else if (includeSubscription && !bscNumber(bscSubscriptionCost(hour))) {
+      html += '<div class="alert subscription-gap">' + bscEscape(bscSubscriptionNote(hour))
+        + '. Le total connu correspond uniquement à la consommation.</div>';
+    }
     html += this._tableMarkup(hour, data);
+    if (includeSubscription && bscSubscriptionCoverageText(hour)) {
+      html += '<div class="detail-meta">' + bscEscape(bscSubscriptionCoverageText(hour)) + '</div>';
+    }
     if (!hourly && hour.tariff_totals && typeof hour.tariff_totals === 'object') {
       const rows = Object.entries(hour.tariff_totals).filter(([period, values]) =>
         ['HPH', 'HCH', 'HPB', 'HCB'].includes(period) && values && bscNumber(values.cost));
       if (rows.length) {
-        html += '<details class="tariff-breakdown"><summary>Répartition par tarif</summary>'
+        html += '<details class="tariff-breakdown"><summary>Répartition de la consommation par tarif</summary>'
           + '<div class="table-scroll"><table><thead><tr><th>Tarif</th><th>kWh</th><th>Coût TTC</th></tr></thead><tbody>'
           + rows.map(([period, values]) => '<tr><td>' + period + '</td><td>'
             + bscEscape(bscQuantity(values.energy_kwh, 3)) + '</td><td>'
@@ -749,7 +859,7 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
       const difference = bscNumber(hour.unallocated_cost)
         ? ' Écart non attribué : ' + bscMoney(hour.unallocated_cost, true) + '.' : '';
       html += '<div class="alert">Les mesures des équipements ne concordent pas avec le compteur général.'
-        + bscEscape(difference) + ' La barre affiche le total du compteur, sans ajuster les équipements.</div>';
+        + bscEscape(difference) + ' La partie consommation affiche le total du compteur, sans ajuster les équipements.</div>';
     }
     if (hour.quality && hour.quality.approximate_time_allocation) {
       html += '<div class="detail-meta">Des relevés ont été rattachés au créneau majoritaire.'
@@ -791,12 +901,13 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
     const scrollPosition = oldScroll ? oldScroll.scrollLeft : 0;
     const data = this._dataKey === this._key() ? this._data : null;
     const hourly = this._aggregation === 'hour';
+    const includeSubscription = this._includesSubscription();
     const hours = data ? bscDisplayBuckets(data, this._aggregation) : [];
     this._hours = hours;
     if (hours.length && (this._selected < 0 || this._selected >= hours.length)) {
-      this._selected = bscDefaultIndex(hours);
+      this._selected = bscDefaultIndex(hours, includeSubscription);
     }
-    const valid = hours.filter(bscUsable);
+    const valid = hours.filter((hour) => bscNumber(bscDisplayCost(hour, includeSubscription)));
     const title = this._config.title || (hourly ? 'Coût par heure'
       : this._aggregation === 'day' ? 'Coût par jour' : 'Coût par mois');
     let html = '<style>' + BSC_STYLES + '</style><ha-card><div class="head"><div><h2>'
@@ -818,22 +929,33 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
         html += '<div class="notes">Le suivi actuel est incomplet. Les heures ci-dessous reposent sur l’historique disponible.</div>';
       }
       const summary = data.summary || {};
-      const total = bscNumber(summary.total_cost)
-        ? summary.total_cost : valid.reduce((sum, hour) => sum + hour.total_cost, 0);
+      const summaryCost = bscDisplayCost(summary, includeSubscription);
+      const total = bscNumber(summaryCost)
+        ? summaryCost : valid.reduce((sum, hour) => sum + bscDisplayCost(hour, includeSubscription), 0);
       const noun = hourly ? 'heure' : this._aggregation === 'day' ? 'jour' : 'mois';
       const plural = (number) => noun + (noun !== 'mois' && number !== 1 ? 's' : '');
       const started = hours.filter((hour) => hour.status !== 'future').length;
       html += '<div class="summary"><div><div class="amount">'
         + (valid.length ? bscEscape(bscMoney(total)) : '—')
-        + '</div><div class="summary-label">' + (hourly ? 'Total des heures affichées' : 'Total connu sur la période')
-        + '<br>Consommation TTC · hors abonnement</div></div><div class="hour-count">'
+        + '</div><div class="summary-label">' + (hourly
+          ? bscDisplayPartial(summary, includeSubscription) ? 'Total connu des heures affichées' : 'Total des heures affichées'
+          : 'Total connu sur la période')
+        + '<br>' + (includeSubscription ? 'Consommation + abonnement TTC' : 'Consommation TTC · hors abonnement')
+        + '</div>' + (includeSubscription ? '<div class="summary-components"><span class="consumption-summary">'
+          + (bscUsable(summary) ? 'Consommation : ' : 'Consommation indisponible : ')
+          + bscEscape(bscMoney(bscUsable(summary) ? summary.total_cost : null, true))
+          + '</span><span class="subscription-summary">'
+          + (!bscNumber(bscSubscriptionCost(summary)) ? 'Abonnement indisponible : '
+            : summary.subscription_status === 'partial' ? 'Abonnement partiel : ' : 'Abonnement : ')
+          + bscEscape(bscMoney(bscSubscriptionCost(summary), true)) + '</span></div>' : '')
+        + '</div><div class="hour-count">'
         + valid.length + ' ' + plural(valid.length)
         + (hourly ? ' affichée' : ' affiché') + (valid.length === 1 ? '' : 's')
         + '<br>sur ' + started + (hourly ? ' terminée' : ' commencé')
         + (started === 1 ? '' : 's') + '</div></div>';
       html += '<div class="notes"><strong>' + (hourly ? 'De :06 à :06' : 'Journées de 00:06 à 00:06')
         + '</strong> · Calendrier distributeur.<br>'
-        + (hourly ? 'Seules les heures terminées avec un tarif unique sont affichées.'
+        + (hourly ? 'Heures terminées uniquement ; consommation valorisée à tarif unique.'
           : 'Les jours et mois regroupent les heures terminées. Les totaux partiels portent sur les relevés disponibles.')
         + (bscCoverageText(summary) ? '<br>' + bscEscape(bscCoverageText(summary)) : '') + '</div>';
       if (data.archive && data.archive.backfill_pending) {
@@ -845,7 +967,8 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
           + (hourly ? '<span class="legend-item"><span class="swatch hc-swatch"></span>'
             + 'Heures creuses</span><span class="legend-item"><span class="swatch hp-swatch"></span>'
             + 'Heures pleines</span>' : '')
-          + (!hourly && hours.some((hour) => bscUsable(hour) && bscPartial(hour))
+          + (hours.some((hour) => bscNumber(bscDisplayCost(hour, includeSubscription))
+            && bscDisplayPartial(hour, includeSubscription))
             ? '<span class="legend-item"><span class="swatch partial-swatch"></span>Partiel / en cours</span>' : '')
           + (valid.length !== started
             ? '<span class="legend-item"><span class="swatch gap-swatch"></span>Non valorisé</span>' : '')
@@ -868,6 +991,12 @@ const bscCreateCardClass = () => class BSCElectricityHourlyCard extends HTMLElem
       html += '<details class="warnings"><summary>Répartition des relevés</summary>'
         + '<p>Entre deux relevés, toute la consommation est affectée au créneau avec lequel l’intervalle '
         + 'a le plus de temps en commun. En cas d’égalité, elle est affectée au créneau le plus récent.</p></details>';
+      if (includeSubscription) {
+        html += '<details class="warnings subscription-method"><summary>Prorata de l’abonnement</summary>'
+          + '<p>L’abonnement TTC est réparti selon le temps couvert dans chaque mois civil, jusqu’à la fin '
+          + 'de la dernière heure terminée. Les périodes sans historique du tarif d’abonnement ne sont pas '
+          + 'reconstituées. Ce coût reste séparé des équipements.</p></details>';
+      }
       const warnings = Array.isArray(data.warnings) ? data.warnings.map(bscIssue).filter(Boolean) : [];
       if (warnings.length) {
         html += '<details class="warnings"><summary>' + warnings.length + ' information'

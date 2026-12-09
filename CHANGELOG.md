@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.4.1 — 2026-12-08
+## 0.5.0 — 2026-12-09
+
+L'abonnement TTC est inclus par défaut dans les vues heures, jours et mois.
+
+- Composante **Abonnement** distincte dans les barres, légendes et tableaux ; total consommation + abonnement connu, sans répartir les frais fixes sur les équipements.
+- Prorata selon les secondes réelles de chaque mois civil, avec mois de longueur différente et changements d'heure ; seuls les créneaux terminés à :06 entrent dans le graphique.
+- Journal compact et persistant des montants mensuels, des fuseaux et des périodes effectivement utilisés par le cumul ; les changements de prix ne revalorisent pas le passé.
+- Conservation intégrale des anciens cumuls. Leur ventilation antérieure au journal reste explicitement indisponible ; aucun ancien abonnement n'est reconstruit au tarif actuel.
+- Sous-totaux connus conservés si l'une des composantes manque, couverture séparée et distinction entre zéro, période future et période non suivie.
+- Droits de lecture de l'abonnement vérifiés séparément ; option de carte `include_subscription: false` pour une vue limitée à la consommation.
+- Publication du correctif de chargement préparé en 0.4.1, détaillé ci-dessous. Les cartes existantes restent utilisables après mise à jour, redémarrage de Home Assistant et rechargement complet de la page.
+
+## 0.4.1 — préparée le 2026-12-08, publiée avec 0.5.0
 
 Fiabilisation du chargement de la carte après un redémarrage, pour l'erreur « Custom element not found: bsc-electricity-hourly-card ».
 

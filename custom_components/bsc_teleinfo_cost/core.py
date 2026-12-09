@@ -11,9 +11,9 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from .const import DEFAULTS, PERIODS
+from .subscription import month_fraction, new_history, query_snapshot, record_accrual, restore_history
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -132,30 +132,6 @@ def _iso(value: str | None) -> datetime | None:
     return result
 
 
-def month_fraction(start: datetime, end: datetime, timezone: str) -> Decimal:
-    """Fraction of actual local calendar months, including leap years and DST."""
-    if start.tzinfo is None or end.tzinfo is None:
-        raise ValueError("Timezone-aware dates required")
-    if end.timestamp() <= start.timestamp():
-        return ZERO
-    tz = ZoneInfo(timezone)
-    cursor = start.astimezone(tz)
-    final = end.astimezone(tz)
-    fraction = ZERO
-    while cursor.timestamp() < final.timestamp():
-        beginning = datetime(cursor.year, cursor.month, 1, tzinfo=tz)
-        if cursor.month == 12:
-            following = datetime(cursor.year + 1, 1, 1, tzinfo=tz)
-        else:
-            following = datetime(cursor.year, cursor.month + 1, 1, tzinfo=tz)
-        stop = min(final.timestamp(), following.timestamp())
-        seconds = Decimal(str(stop - cursor.timestamp()))
-        month_seconds = Decimal(str(following.timestamp() - beginning.timestamp()))
-        fraction += seconds / month_seconds
-        cursor = following
-    return fraction
-
-
 class Ledger:
     """One atomic, JSON-serializable store for baselines and accrued costs."""
 
@@ -169,6 +145,7 @@ class Ledger:
         self.fixed_ttc = ZERO
         self.fixed_rate_htt = self.tariff.monthly_htt()
         self.fixed_rate_ttc = self.tariff.monthly_ttc()
+        self._fixed_history = new_history()
         for period in PERIODS:
             self.records[period] = {
                 "source_id": None, "baseline": None, "last_at": None,
@@ -209,6 +186,11 @@ class Ledger:
         _iso(self.started_at)
         _iso(self.fixed_last_at)
         self.notes = list(snapshot.get("notes", []))[-12:]
+        self._fixed_history = (
+            restore_history(snapshot["fixed_history"], self.fixed_last_at)
+            if "fixed_history" in snapshot
+            else new_history(self.fixed_last_at)
+        )
 
     def _note(self, text: str) -> None:
         if text not in self.notes:
@@ -281,6 +263,12 @@ class Ledger:
             if at.timestamp() < previous.timestamp():
                 return
             fraction = month_fraction(previous, at, timezone)
+        else:
+            fraction = ZERO
+        # Journal the same old rates and calendar as the existing accrual. It
+        # does not infer a subscription start from possibly stale TIC dates.
+        record_accrual(self._fixed_history, previous, at, timezone, self.fixed_rate_htt, self.fixed_rate_ttc)
+        if previous is not None:
             self.fixed_htt += fraction * self.fixed_rate_htt
             self.fixed_ttc += fraction * self.fixed_rate_ttc
             if fraction and (self.fixed_rate_htt != self.tariff.monthly_htt() or self.fixed_rate_ttc != self.tariff.monthly_ttc()):
@@ -288,6 +276,10 @@ class Ledger:
         self.fixed_last_at = at.isoformat()
         self.fixed_rate_htt = self.tariff.monthly_htt()
         self.fixed_rate_ttc = self.tariff.monthly_ttc()
+
+    def subscription_snapshot(self) -> dict[str, Any]:
+        """Copy historical fixed charges and current rates without accruing."""
+        return query_snapshot(self._fixed_history, self.fixed_rate_htt, self.fixed_rate_ttc)
 
     @property
     def total_energy(self) -> Decimal:
@@ -320,5 +312,6 @@ class Ledger:
             "fixed_last_at": self.fixed_last_at,
             "fixed_htt": str(self.fixed_htt), "fixed_ttc": str(self.fixed_ttc),
             "fixed_rate_htt": str(self.fixed_rate_htt), "fixed_rate_ttc": str(self.fixed_rate_ttc),
+            "fixed_history": restore_history(self._fixed_history, self.fixed_last_at),
             "notes": list(self.notes),
         }

@@ -13,6 +13,7 @@ import math
 from typing import Any
 
 from .hourly import PARIS, day_bounds
+from .subscription import calculate_subscription
 
 
 ZERO = Decimal("0")
@@ -419,3 +420,75 @@ def aggregate_hours(
         "summary": summary,
         "warnings": list(dict.fromkeys(warnings)),
     }
+
+
+def add_subscription_costs(
+    analyzed: dict[str, Any], now: datetime, snapshot: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Add fixed fees without changing consumption, equipment or remainder.
+
+    ``total_cost`` retains its original consumption-only API meaning. Both
+    components expose their known subtotal; ``bill_status`` prevents a partial
+    consumption or subscription history from masquerading as a complete bill.
+    The common cutoff is the last completed :06 tariff hour, including DST.
+    """
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("A timezone-aware current time is required")
+    result = deepcopy(analyzed)
+    summary = result["summary"]
+    scope_start, scope_end = _stamp(summary["start"]), _stamp(summary["end"])
+    now_ts = now.timestamp()
+    closed_end = min(scope_end, scope_start + max(0, math.floor((now_ts - scope_start) / HOUR)) * HOUR)
+    for row in [summary, *result["buckets"]]:
+        start, end = _stamp(row["start"]), min(_stamp(row["end"]), closed_end)
+        if end <= start:
+            fixed = {
+                "subscription_cost": None,
+                "subscription_status": "future" if now_ts < start else "partial",
+                "subscription_coverage": {
+                    "expected_seconds": 0, "known_seconds": 0,
+                    "missing_seconds": 0, "not_tracked_seconds": 0,
+                },
+            }
+        else:
+            fixed = calculate_subscription(
+                snapshot, datetime.fromtimestamp(start, timezone.utc),
+                datetime.fromtimestamp(end, timezone.utc), now,
+            )
+        row.update(fixed)
+        consumption = _number(row.get("total_cost"))
+        subscription = _number(row.get("subscription_cost"))
+        known = [value for value in (consumption, subscription) if value is not None]
+        row["bill_cost"] = _float(sum(known, ZERO)) if known else None
+        if row.get("status") == "future":
+            row["bill_status"] = "future"
+        elif known and row["bill_cost"] is None:
+            row["bill_status"] = "missing_data"
+        elif not known:
+            if fixed["subscription_status"] == "not_tracked":
+                row["bill_status"] = "not_tracked"
+            else:
+                row["bill_status"] = "partial" if row.get("in_progress") else "missing_data"
+        elif row.get("status") == "ok" and fixed["subscription_status"] == "ok":
+            row["bill_status"] = "ok"
+        else:
+            row["bill_status"] = "partial"
+    tail = (snapshot or {}).get("open_tail") or {}
+    result["subscription"] = {
+        "available": snapshot is not None,
+        "method": "calendar_month_seconds",
+        "basis": "completed_hours",
+        "time_zone": tail.get("time_zone"),
+        "history_complete": bool((snapshot or {}).get("true_start")),
+        "known_since": (snapshot or {}).get("known_from"),
+        "tracking_started_at": (snapshot or {}).get("true_start"),
+        "recorded_until": (snapshot or {}).get("recorded_until"),
+        "counted_until": _local(closed_end) if closed_end > scope_start else None,
+    }
+    if snapshot is not None and not result["subscription"]["history_complete"]:
+        if summary["subscription_coverage"]["missing_seconds"]:
+            result["warnings"].append(
+                "L'ancien cumul d'abonnement est conservé, mais sa répartition horaire n'était pas enregistrée. "
+                "Seuls les intervalles d'abonnement historisés sont ajoutés au graphique ; le tarif actuel n'est pas appliqué rétroactivement."
+            )
+    return result
